@@ -1,0 +1,151 @@
+import crypto from "crypto";
+import { cookies } from "next/headers";
+import { prisma } from "@/lib/db";
+
+const SESSION_COOKIE_NAME = "campusloop_session";
+const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
+
+// Password hashing using Node.js crypto.scrypt
+export async function hashPassword(password: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const salt = crypto.randomBytes(16).toString("hex");
+    crypto.scrypt(password, salt, 64, (err, derivedKey) => {
+      if (err) reject(err);
+      resolve(`${salt}:${derivedKey.toString("hex")}`);
+    });
+  });
+}
+
+export async function verifyPassword(password: string, combinedHash: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const [salt, key] = combinedHash.split(":");
+    if (!salt || !key) return resolve(false);
+
+    crypto.scrypt(password, salt, 64, (err, derivedKey) => {
+      if (err) return resolve(false);
+      try {
+        const keyBuffer = Buffer.from(key, "hex");
+        const match = crypto.timingSafeEqual(keyBuffer, derivedKey);
+        resolve(match);
+      } catch {
+        resolve(false);
+      }
+    });
+  });
+}
+
+// Generates a human-friendly, cryptographically secure recovery key: LOOP-XXXX-XXXX-XXXX-XXXX
+export function generateRecoveryKey(): string {
+  const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // exclude 0, 1, O, I for clarity
+  let result = "LOOP";
+  const bytes = crypto.randomBytes(16);
+  for (let i = 0; i < 16; i++) {
+    if (i % 4 === 0) result += "-";
+    result += chars[bytes[i] % chars.length];
+  }
+  return result;
+}
+
+// Hash recovery key using SHA-256 for secure DB persistence
+export function hashRecoveryKey(recoveryKey: string): string {
+  const normalized = recoveryKey.trim().toUpperCase().replace(/\s+/g, "");
+  return crypto.createHash("sha256").update(normalized).digest("hex");
+}
+
+// Generate random invite code
+export function generateInviteCode(batchPrefix = "AEC"): string {
+  const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const bytes = crypto.randomBytes(8);
+  let code = `${batchPrefix}-`;
+  for (let i = 0; i < 8; i++) {
+    if (i === 4) code += "-";
+    code += chars[bytes[i] % chars.length];
+  }
+  return code;
+}
+
+// Hash session token for secure DB storage
+function hashToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+// Create new session
+export async function createSession(userId: string): Promise<string> {
+  const rawToken = crypto.randomBytes(32).toString("hex");
+  const hashedToken = hashToken(rawToken);
+  const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
+
+  await prisma.session.create({
+    data: {
+      userId,
+      sessionToken: hashedToken,
+      expiresAt,
+    },
+  });
+
+  const cookieStore = cookies();
+  cookieStore.set(SESSION_COOKIE_NAME, rawToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: SESSION_MAX_AGE_SECONDS,
+  });
+
+  return rawToken;
+}
+
+// Get currently authenticated user with profile
+export async function getCurrentUser() {
+  try {
+    const cookieStore = cookies();
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (!token) return null;
+
+    const hashedToken = hashToken(token);
+    const session = await prisma.session.findUnique({
+      where: { sessionToken: hashedToken },
+      include: {
+        user: {
+          include: {
+            profile: true,
+            settings: true,
+          },
+        },
+      },
+    });
+
+    if (!session) return null;
+
+    if (new Date() > session.expiresAt) {
+      await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
+      return null;
+    }
+
+    if (session.user.status === "SUSPENDED") {
+      return null;
+    }
+
+    return session.user;
+  } catch (error) {
+    console.error("Auth getCurrentUser error:", error);
+    return null;
+  }
+}
+
+// Destroy current session
+export async function destroySession(): Promise<void> {
+  try {
+    const cookieStore = cookies();
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (token) {
+      const hashedToken = hashToken(token);
+      await prisma.session.deleteMany({
+        where: { sessionToken: hashedToken },
+      });
+    }
+    cookieStore.delete(SESSION_COOKIE_NAME);
+  } catch (error) {
+    console.error("Auth destroySession error:", error);
+  }
+}

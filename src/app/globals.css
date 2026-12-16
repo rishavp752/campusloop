@@ -1,0 +1,324 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* DAY (light mode) */
+  :root {
+    --bg: #FFFFFF;
+    --border: #EDE8F5;
+    --text: #211A35;
+    --muted: #777087;
+    --primary: #7041D9;
+    --primary-hover: #5E32C2;
+    --on-primary: #FFFFFF;
+    --soft: #F0EBFF;
+    --coral: #FB7185;
+    --coral-text: #E11D48;
+    --green: #059669;
+    --surface-elevated: #FFFFFF;
+    --focus-ring: rgba(112, 65, 217, 0.4);
+
+    /* Form & Input Tokens - DAY */
+    --input-bg: #F7F4FD;
+    --input-border: #E5DCF2;
+    --input-border-focus: #7041D9;
+    --input-text: #211A35;
+    --input-placeholder: #8C859B;
+    --input-focus-ring: rgba(112, 65, 217, 0.25);
+
+    /* RGB values for alpha utility functions (space-separated for CSS Color Module 4 slash syntax) */
+    --soft-rgb: 240 235 255;
+    --bg-rgb: 255 255 255;
+    --surface-elevated-rgb: 255 255 255;
+    --primary-rgb: 112 65 217;
+    --coral-rgb: 251 113 133;
+    --green-rgb: 5 150 105;
+
+    /* Legacy and utility mappings */
+    --campus-bg: var(--bg);
+    --campus-border: var(--border);
+    --campus-text: var(--text);
+    --campus-muted: var(--muted);
+    --campus-primary: var(--primary);
+    --campus-primary-deep: var(--primary-hover);
+    --campus-primary-bright: #8B5CF6;
+    --campus-lavender: #C4B5FD;
+    --campus-lavender-soft: #EDE5FF;
+    --campus-coral: var(--coral);
+    --campus-flag-green: var(--green);
+    --campus-flag-green-bg: rgba(5, 150, 105, 0.10);
+    --campus-flag-red: var(--coral);
+    --campus-flag-red-bg: rgba(251, 113, 133, 0.10);
+    --campus-surface: var(--bg);
+    --campus-card: var(--surface-elevated);
+    --campus-elevated: var(--soft);
+  }
+
+  /* NIGHT (default dark) */
+  .dark {
+    --bg: #0D0A14;
+    --border: #261F36;
+    --text: #FAF7FF;
+    --muted: #AAA2BB;
+    --primary: #A78BFA;
+    --primary-hover: #BFA5FF;
+    --on-primary: #0D0A14;
+    --soft: #211A30;
+    --coral: #FF4D63;
+    --coral-text: #FF4D63;
+    --green: #3DFFA2;
+    --surface-elevated: #191426;
+    --focus-ring: rgba(167, 139, 250, 0.5);
+
+    /* Form & Input Tokens - NIGHT */
+    --input-bg: #1B152B;
+    --input-border: #2F2445;
+    --input-border-focus: #A78BFA;
+    --input-text: #FAF7FF;
+    --input-placeholder: #8E85A2;
+    --input-focus-ring: rgba(167, 139, 250, 0.35);
+
+    /* RGB values for alpha utility functions (space-separated for CSS Color Module 4 slash syntax) */
+    --soft-rgb: 33 26 48;
+    --bg-rgb: 13 10 20;
+    --surface-elevated-rgb: 25 20 38;
+    --primary-rgb: 167 139 250;
+    --coral-rgb: 255 77 99;
+    --green-rgb: 61 255 162;
+
+    /* Legacy and utility mappings */
+    --campus-bg: var(--bg);
+    --campus-border: var(--border);
+    --campus-text: var(--text);
+    --campus-muted: var(--muted);
+    --campus-primary: var(--primary);
+    --campus-primary-deep: #8B5CF6;
+    --campus-primary-bright: #C4B5FD;
+    --campus-lavender: #D8B4FE;
+    --campus-lavender-soft: #6D4BB8;
+    --campus-coral: var(--coral);
+    --campus-flag-green: var(--green);
+    --campus-flag-green-bg: rgba(52, 211, 153, 0.12);
+    --campus-flag-red: var(--coral);
+    --campus-flag-red-bg: rgba(251, 113, 133, 0.12);
+    --campus-surface: var(--bg);
+    --campus-card: var(--surface-elevated);
+    --campus-elevated: var(--soft);
+  }
+
+  * {
+    border-color: var(--border);
+  }
+
+  html,
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    overflow-x: hidden;
+    transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
+  }
+
+  /* Universal input defaults - prevents any unstyled white input bug */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  select {
+    background-color: var(--input-bg);
+    color: var(--input-text);
+    border-color: var(--input-border);
+    caret-color: var(--primary);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--input-placeholder);
+    opacity: 1;
+  }
+
+  select option {
+    background-color: var(--surface-elevated);
+    color: var(--text);
+  }
+
+  /* Browser Autofill Fix - prevents Chrome/Safari/Edge from forcing white background + white text */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  textarea:-webkit-autofill:hover,
+  textarea:-webkit-autofill:focus,
+  select:-webkit-autofill,
+  select:-webkit-autofill:hover,
+  select:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--input-text) !important;
+    -webkit-box-shadow: 0 0 0px 1000px var(--input-bg) inset !important;
+    box-shadow: 0 0 0px 1000px var(--input-bg) inset !important;
+    transition: background-color 5000s ease-in-out 0s;
+    caret-color: var(--primary) !important;
+  }
+}
+
+@layer components {
+  /* Standardized high-contrast campus input component */
+  .campus-input {
+    background-color: var(--input-bg) !important;
+    color: var(--input-text) !important;
+    border: 1px solid var(--input-border) !important;
+    border-radius: 14px;
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    outline: none;
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+  }
+  .campus-input:focus {
+    border-color: var(--input-border-focus) !important;
+    box-shadow: 0 0 0 3px var(--input-focus-ring) !important;
+  }
+  .campus-input::placeholder {
+    color: var(--input-placeholder) !important;
+    opacity: 1;
+  }
+  .campus-input:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body, * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* Hairline border utility */
+.hairline-b {
+  border-bottom: 1px solid var(--border);
+}
+
+.hairline-t {
+  border-top: 1px solid var(--border);
+}
+
+.hairline-r {
+  border-right: 1px solid var(--border);
+}
+
+.hairline-l {
+  border-left: 1px solid var(--border);
+}
+
+.hairline {
+  border: 1px solid var(--border);
+}
+
+/* Eyebrow typography: Inter 600, 11-12px, uppercase, letter-spacing .14em, muted */
+.eyebrow {
+  font-family: 'Inter', sans-serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Tabular numerals for numbers alignment */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom modern scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--primary);
+}
+
+/* Glass Crack Impact Shudder */
+@keyframes impact-shudder {
+  0% { transform: translate(0, 0) rotate(0deg); }
+  15% { transform: translate(-3.5px, 2px) rotate(-0.5deg); }
+  30% { transform: translate(3px, -2.5px) rotate(0.4deg); }
+  45% { transform: translate(-2px, -1.5px) rotate(-0.25deg); }
+  60% { transform: translate(1.5px, 1.5px) rotate(0.2deg); }
+  75% { transform: translate(-1px, 0.5px) rotate(0deg); }
+  100% { transform: translate(0, 0) rotate(0deg); }
+}
+
+.animate-impact-shudder {
+  animation: impact-shudder 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+/* Ambient Floating Gradient Orbs */
+@keyframes float-orb-1 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(50px, -40px) scale(1.1); }
+}
+
+@keyframes float-orb-2 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-45px, 35px) scale(0.95); }
+}
+
+.animate-float-1 {
+  animation: float-orb-1 20s ease-in-out infinite;
+}
+
+.animate-float-2 {
+  animation: float-orb-2 24s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-impact-shudder,
+  .animate-float-1,
+  .animate-float-2 {
+    animation: none !important;
+  }
+}
+
+/* Glassmorphism Classes */
+.glass {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(237, 232, 245, 0.8);
+}
+.dark .glass {
+  background: rgba(25, 20, 38, 0.65);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.glass-strong {
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  border: 1px solid rgba(230, 222, 245, 0.9);
+}
+.dark .glass-strong {
+  background: rgba(20, 16, 30, 0.88);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.font-display {
+  font-family: 'Space Grotesk', 'Sora', sans-serif;
+  letter-spacing: -0.02em;
+}
+

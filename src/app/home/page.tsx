@@ -1,0 +1,423 @@
+import React from "react";
+import { getCurrentUser } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { prisma } from "@/lib/db";
+import { calculateRating } from "@/lib/utils";
+import Link from "next/link";
+import PostCard from "@/components/posts/PostCard";
+import Avatar from "@/components/ui/Avatar";
+import NewBuzzButton from "@/components/posts/NewBuzzButton";
+import ScoreDisplay from "@/components/profile/ScoreDisplay";
+import HomeDualFeed from "@/components/home/HomeDualFeed";
+
+export const dynamic = "force-dynamic";
+
+export default async function AuthenticatedHomePage() {
+  const currentUser = await getCurrentUser();
+  if (!currentUser) {
+    redirect("/login");
+  }
+
+  // Get current user's profile stats
+  const [userGreenVotes, userRedVotes, userSecretLovers] = await Promise.all([
+    prisma.vote.count({ where: { targetUserId: currentUser.id, type: "GREEN" } }),
+    prisma.vote.count({ where: { targetUserId: currentUser.id, type: "RED" } }),
+    prisma.secretLover.count({ where: { recipientId: currentUser.id } }),
+  ]);
+  const userRating = calculateRating(userGreenVotes, userRedVotes);
+
+  // Suggested peers (excluding self)
+  const peerUsers = await prisma.user.findMany({
+    where: {
+      status: "ACTIVE",
+      role: "STUDENT",
+      id: { not: currentUser.id },
+      profile: { isPublic: true },
+    },
+    take: 4,
+    include: {
+      profile: true,
+      votesReceived: true,
+      _count: { select: { secretLoversReceived: true } },
+    },
+  });
+
+  const suggestedStudents = peerUsers.map((u) => {
+    let green = 0;
+    let red = 0;
+    for (const v of u.votesReceived) {
+      if (v.type === "GREEN") green++;
+      else if (v.type === "RED") red++;
+    }
+    const rating = calculateRating(green, red);
+
+    // Format short department (e.g. "Electronics", "IT", "CSE")
+    let shortDept = "AEC";
+    if (u.profile?.department) {
+      if (u.profile.department.toLowerCase().includes("computer") || u.profile.department.toLowerCase().includes("cse")) {
+        shortDept = "CSE";
+      } else if (u.profile.department.toLowerCase().includes("electronic") || u.profile.department.toLowerCase().includes("ece")) {
+        shortDept = "Electronics";
+      } else if (u.profile.department.toLowerCase().includes("information") || u.profile.department.toLowerCase().includes("it")) {
+        shortDept = "IT";
+      } else if (u.profile.department.toLowerCase().includes("mechanical")) {
+        shortDept = "Mechanical";
+      } else if (u.profile.department.toLowerCase().includes("civil")) {
+        shortDept = "Civil";
+      } else if (u.profile.department.toLowerCase().includes("electrical")) {
+        shortDept = "Electrical";
+      }
+    }
+
+    const shortYear = u.profile?.academicYear
+      ? u.profile.academicYear.replace("Year", "").trim()
+      : "";
+
+    return {
+      id: u.id,
+      username: u.username,
+      displayName: u.profile?.displayName || u.username,
+      department: shortDept,
+      academicYear: shortYear ? `${shortYear}` : "",
+      avatarUrl: u.profile?.avatarUrl,
+      greenCount: rating.greenVotes,
+    };
+  });
+
+  const deckCards = peerUsers.map((u, idx) => {
+    let green = 0;
+    let red = 0;
+    for (const v of u.votesReceived) {
+      if (v.type === "GREEN") green++;
+      else if (v.type === "RED") red++;
+    }
+    const rating = calculateRating(green, red);
+
+    let interests: string[] = [];
+    let skills: string[] = [];
+    try {
+      if (u.profile?.interests) interests = JSON.parse(u.profile.interests);
+      if (u.profile?.skills) skills = JSON.parse(u.profile.skills);
+    } catch {}
+
+    return {
+      id: u.id,
+      username: u.username,
+      displayName: u.profile?.displayName || u.username,
+      bio: u.profile?.bio || "",
+      department: u.profile?.department || "AEC",
+      academicYear: u.profile?.academicYear || "Student",
+      avatarUrl: u.profile?.avatarUrl,
+      greenFlags: green,
+      redFlags: red,
+      greenPercentage: rating.greenPercentage,
+      interests: Array.isArray(interests) ? interests : [],
+      skills: Array.isArray(skills) ? skills : [],
+      rank: idx + 1,
+    };
+  });
+
+  // Recent posts
+  const posts = await prisma.post.findMany({
+    where: { isHidden: false },
+    take: 10,
+    orderBy: { createdAt: "desc" },
+    include: {
+      poll: {
+        include: {
+          options: {
+            include: {
+              _count: { select: { votes: true } },
+            },
+          },
+        },
+      },
+      reactions: true,
+      _count: {
+        select: {
+          comments: { where: { isHidden: false } },
+          reactions: true,
+        },
+      },
+    },
+  });
+
+  // User's own reactions and poll votes
+  const [userVotes, userReactions] = await Promise.all([
+    prisma.pollVote.findMany({ where: { userId: currentUser.id } }),
+    prisma.postReaction.findMany({ where: { userId: currentUser.id } }),
+  ]);
+
+  const userPollVotesMap: Record<string, string> = {};
+  const userReactionsMap: Record<string, string[]> = {};
+  for (const pv of userVotes) userPollVotesMap[pv.pollId] = pv.pollOptionId;
+  for (const pr of userReactions) {
+    if (!userReactionsMap[pr.postId]) userReactionsMap[pr.postId] = [];
+    userReactionsMap[pr.postId].push(pr.emojiType);
+  }
+
+  const formattedPosts = posts.map((post) => {
+    const reactionCounts: Record<string, number> = { FIRE: 0, LOVE: 0, HAHA: 0 };
+    for (const r of post.reactions) {
+      if (reactionCounts[r.emojiType] !== undefined) reactionCounts[r.emojiType]++;
+      // Fallback for legacy reactions
+      else if (r.emojiType === "LAUGH") reactionCounts.HAHA = (reactionCounts.HAHA || 0) + 1;
+      else if (r.emojiType === "HEART") reactionCounts.LOVE = (reactionCounts.LOVE || 0) + 1;
+    }
+
+    let pollData = null;
+    if (post.poll) {
+      const totalPollVotes = post.poll.options.reduce((sum, opt) => sum + opt._count.votes, 0);
+      pollData = {
+        id: post.poll.id,
+        question: post.poll.question,
+        expiresAt: post.poll.expiresAt.toISOString(),
+        isExpired: new Date() > post.poll.expiresAt,
+        totalVotes: totalPollVotes,
+        userSelectedOptionId: userPollVotesMap[post.poll.id] || null,
+        options: post.poll.options.map((opt) => ({
+          id: opt.id,
+          text: opt.text,
+          votesCount: opt._count.votes,
+          percentage: totalPollVotes > 0 ? Math.round((opt._count.votes / totalPollVotes) * 100) : 0,
+        })),
+      };
+    }
+
+    return {
+      id: post.id,
+      content: post.content,
+      createdAt: post.createdAt.toISOString(),
+      isAnonymous: true,
+      author: {
+        isAnonymous: true,
+        label: "Anonymous Student",
+        badge: "AEC",
+      },
+      commentsCount: post._count.comments,
+      reactionsCount: post._count.reactions,
+      reactionCounts,
+      userReactions: userReactionsMap[post.id] || [],
+      poll: pollData,
+    };
+  });
+
+  const firstName = currentUser.profile?.displayName?.split(" ")[0] || currentUser.username;
+  const fullName = currentUser.profile?.displayName || currentUser.username;
+  const shortUserDept = currentUser.profile?.department
+    ? currentUser.profile.department.includes("Computer") ? "CSE" : currentUser.profile.department.split(" ")[0]
+    : "AEC";
+  const userYear = currentUser.profile?.academicYear || "Student";
+
+  return (
+    <div className="w-full">
+      {/* DESKTOP THREE-COLUMN LAYOUT (>= 1024px) */}
+      <div className="hidden lg:flex justify-center gap-16 px-14 pt-12 max-w-[1280px] mx-auto">
+        {/* LEFT COLUMN: 230px (Profile mini-card + campus score + admirers) */}
+        <aside className="w-[230px] shrink-0 flex flex-col">
+          {/* Profile mini-card */}
+          <Link href={`/u/${currentUser.username}`} className="group block">
+            <Avatar
+              name={fullName}
+              username={currentUser.username}
+              src={currentUser.profile?.avatarUrl}
+              size="lg"
+              className="mb-3.5 transition-transform group-hover:scale-105"
+            />
+            <h2 className="font-sora font-semibold text-lg text-text leading-tight group-hover:text-primary transition-colors">
+              {fullName}
+            </h2>
+            <p className="text-xs text-muted mt-1 leading-normal">
+              @{currentUser.username} · {shortUserDept} · {userYear}
+            </p>
+          </Link>
+
+          {/* Hairline Divider */}
+          <div className="hairline-b my-6" />
+
+          {/* Campus Score Block */}
+          <ScoreDisplay
+            greenPercentage={userRating.greenPercentage}
+            greenVotes={userRating.greenVotes}
+            redVotes={userRating.redVotes}
+            totalVotes={userRating.totalVotes}
+            isUnrated={userRating.isUnrated}
+            size="sidebar"
+          />
+
+          {/* Hairline Divider */}
+          <div className="hairline-b my-6" />
+
+          {/* Secret Admirers Block */}
+          <div className="flex items-start gap-3">
+            <span className="font-sora font-light text-4xl text-coral leading-none tabular-nums">
+              {userSecretLovers}
+            </span>
+            <div className="flex flex-col">
+              <span className="text-xs font-medium text-text leading-tight">
+                Secret Admirers
+              </span>
+              <span className="text-[11px] text-muted leading-tight mt-0.5">
+                keeping an eye out
+              </span>
+            </div>
+          </div>
+        </aside>
+
+        {/* CENTRE COLUMN: 600px (Feed / Content) */}
+        <main className="w-[600px] shrink-0 min-w-0">
+          {/* Eyebrow Label */}
+          <span className="eyebrow text-primary block mb-2">
+            AEC CAMPUS FEED
+          </span>
+
+          {/* Hero Greeting */}
+          <h1 className="font-sora font-light text-[46px] leading-[1.1] tracking-[-0.04em] text-text mb-8">
+            Hey, <span className="font-semibold">{firstName}.</span>
+          </h1>
+
+          {/* Hairline Divider before feed */}
+          <div className="hairline-b mb-7" />
+
+          {/* Dual Feed / Deck Container */}
+          <HomeDualFeed initialCards={deckCards} posts={formattedPosts} />
+        </main>
+
+        {/* RIGHT COLUMN: 230px (New Campus Buzz CTA + Suggested Students) */}
+        <aside className="w-[230px] shrink-0 flex flex-col">
+          {/* Primary CTA pill button */}
+          <NewBuzzButton />
+
+          {/* Suggested Students */}
+          <div className="mt-9">
+            <span className="eyebrow flex items-center gap-1.5 mb-4">
+              <span className="w-1.5 h-1.5 rounded-full bg-green animate-pulse" />
+              <span>SUGGESTED STUDENTS</span>
+            </span>
+
+            <div className="flex flex-col gap-4">
+              {suggestedStudents.map((student) => (
+                <Link
+                  key={student.id}
+                  href={`/u/${student.username}`}
+                  className="flex items-center justify-between group py-1"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="relative shrink-0">
+                      <Avatar
+                        name={student.displayName}
+                        username={student.username}
+                        src={student.avatarUrl}
+                        size="sm"
+                      />
+                      <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-green ring-2 ring-bg" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-sora font-semibold text-xs text-text truncate group-hover:text-primary transition-colors">
+                        {student.displayName}
+                      </p>
+                      <p className="text-[11px] text-muted truncate">
+                        {student.department} {student.academicYear ? `· ${student.academicYear}` : ""}
+                      </p>
+                    </div>
+                  </div>
+
+                  {student.greenCount > 0 && (
+                    <span className="font-sora font-medium text-xs text-green tabular-nums shrink-0 ml-2">
+                      {student.greenCount}
+                    </span>
+                  )}
+                </Link>
+              ))}
+            </div>
+
+            {/* Link to Leaderboard */}
+            <Link
+              href="/leaderboard"
+              className="text-primary hover:underline text-xs font-medium block mt-7 transition-colors"
+            >
+              View campus leaderboard
+            </Link>
+          </div>
+        </aside>
+      </div>
+
+      {/* MOBILE SINGLE COLUMN LAYOUT (< 1024px) */}
+      <div className="lg:hidden max-w-xl mx-auto px-5 py-6">
+        {/* Eyebrow Label */}
+        <span className="eyebrow text-primary block mb-1">
+          AEC CAMPUS FEED
+        </span>
+
+        {/* Hero Greeting */}
+        <h1 className="font-sora font-light text-[34px] leading-[1.15] tracking-[-0.04em] text-text mb-5">
+          Hey, <span className="font-semibold">{firstName}.</span>
+        </h1>
+
+        {/* Compact Mobile Score Block */}
+        <div className="hairline rounded-2xl p-4 bg-soft/30 mb-6">
+          <div className="flex items-baseline justify-between mb-1.5">
+            <span className="eyebrow">YOUR REPUTATION</span>
+            <div className="flex items-baseline gap-0.5">
+              <span className="font-sora font-light text-2xl text-text tabular-nums">
+                {userRating.greenPercentage}
+              </span>
+              <span className="font-sora text-sm text-green">%</span>
+            </div>
+          </div>
+          <div className="w-full h-[3px] rounded-full overflow-hidden flex bg-border my-2">
+            <div
+              style={{ width: `${userRating.greenPercentage}%` }}
+              className="h-full bg-green rounded-l-full"
+            />
+            <div
+              style={{ width: `${100 - userRating.greenPercentage}%` }}
+              className="h-full bg-coral rounded-r-full"
+            />
+          </div>
+          <div className="flex justify-between text-[11px] text-muted">
+            <span>{userRating.greenVotes} Green Flags</span>
+            <span>{userSecretLovers} Secret Admirers</span>
+          </div>
+        </div>
+
+        {/* Suggested Students Horizontal Scroll on Mobile */}
+        {suggestedStudents.length > 0 && (
+          <div className="mb-6">
+            <span className="eyebrow block mb-2.5">DISCOVER PEERS</span>
+            <div className="flex gap-3 overflow-x-auto pb-2 -mx-5 px-5 no-scrollbar">
+              {suggestedStudents.map((student) => (
+                <Link
+                  key={student.id}
+                  href={`/u/${student.username}`}
+                  className="hairline rounded-xl p-3 bg-surface-elevated flex items-center gap-2.5 shrink-0 min-w-[170px]"
+                >
+                  <Avatar
+                    name={student.displayName}
+                    username={student.username}
+                    src={student.avatarUrl}
+                    size="sm"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-sora font-semibold text-xs text-text truncate">
+                      {student.displayName}
+                    </p>
+                    <p className="text-[10px] text-muted truncate">
+                      {student.department}
+                    </p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Hairline Divider before feed */}
+        <div className="hairline-b mb-6" />
+
+        {/* Mobile Dual Feed / Deck Container */}
+        <HomeDualFeed initialCards={deckCards} posts={formattedPosts} />
+      </div>
+    </div>
+  );
+}

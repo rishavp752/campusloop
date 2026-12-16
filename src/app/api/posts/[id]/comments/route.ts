@@ -1,0 +1,127 @@
+import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+
+export async function GET(
+  req: Request,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const comments = await prisma.comment.findMany({
+      where: { postId: params.id, isHidden: false },
+      orderBy: { createdAt: "asc" },
+      include: {
+        author: {
+          select: {
+            username: true,
+            profile: {
+              select: {
+                displayName: true,
+                avatarUrl: true,
+                department: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const formatted = comments.map((c) => ({
+      id: c.id,
+      content: c.content,
+      createdAt: c.createdAt,
+      author: {
+        username: c.author.username,
+        displayName: c.author.profile?.displayName || c.author.username,
+        avatarUrl: c.author.profile?.avatarUrl,
+        department: c.author.profile?.department,
+      },
+    }));
+
+    return NextResponse.json({ comments: formatted });
+  } catch (error) {
+    console.error("Comments GET error:", error);
+    return NextResponse.json({ error: "Failed to fetch comments." }, { status: 500 });
+  }
+}
+
+export async function POST(
+  req: Request,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const currentUser = await getCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json(
+        { error: "Only AEC students can comment." },
+        { status: 401 }
+      );
+    }
+
+    const { content } = await req.json();
+    if (!content || typeof content !== "string" || content.trim().length === 0) {
+      return NextResponse.json({ error: "Comment cannot be empty." }, { status: 400 });
+    }
+
+    const post = await prisma.post.findUnique({
+      where: { id: params.id },
+    });
+
+    if (!post || post.isHidden) {
+      return NextResponse.json({ error: "Post not found." }, { status: 404 });
+    }
+
+    const comment = await prisma.comment.create({
+      data: {
+        postId: post.id,
+        authorId: currentUser.id,
+        content: content.trim(),
+      },
+      include: {
+        author: {
+          select: {
+            username: true,
+            profile: {
+              select: {
+                displayName: true,
+                avatarUrl: true,
+                department: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    // Notify post author (if not commenting on own post)
+    if (post.authorId !== currentUser.id) {
+      await prisma.notification.create({
+        data: {
+          userId: post.authorId,
+          type: "POST_COMMENT",
+          title: "New Comment on Your Post",
+          message: `${currentUser.profile?.displayName || currentUser.username} commented on your campus discussion.`,
+          link: "/anonymous",
+        },
+      });
+    }
+
+    return NextResponse.json({
+      success: true,
+      comment: {
+        id: comment.id,
+        content: comment.content,
+        createdAt: comment.createdAt,
+        author: {
+          username: comment.author.username,
+          displayName: comment.author.profile?.displayName || comment.author.username,
+          avatarUrl: comment.author.profile?.avatarUrl,
+          department: comment.author.profile?.department,
+        },
+      },
+    });
+  } catch (error) {
+    console.error("Comment POST error:", error);
+    return NextResponse.json({ error: "Failed to add comment." }, { status: 500 });
+  }
+}

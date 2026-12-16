@@ -1,0 +1,35 @@
+# Node dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# Testing
+/coverage
+
+# Next.js build output
+/.next/
+/out/
+
+# Production
+/build
+
+# Misc
+.DS_Store
+*.pem
+
+# Local env files
+.env
+.env*.local
+
+# SQLite database & journals
+/prisma/*.db
+/prisma/*.db-journal
+/prisma/*.db-wal
+/prisma/*.db-shm
+
+# User uploaded avatars
+/public/uploads/avatars/*
+!/public/uploads/avatars/.gitkeep
+
+# Antigravity local tools
+/.tools/
