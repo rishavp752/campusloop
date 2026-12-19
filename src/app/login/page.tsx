@@ -9,7 +9,7 @@ import { ArrowRight, AlertCircle, Key } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { refreshUser } = useAuth();
+  const { setUserDirect } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -26,6 +26,7 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        cache: "no-store",
         body: JSON.stringify({
           username: username.trim(),
           password,
@@ -36,12 +37,10 @@ export default function LoginPage() {
       if (!res.ok) {
         setErrorMsg(data.error || "Login failed. Please check credentials.");
       } else {
-        await refreshUser();
-        if (data.user.role === "ADMIN") {
-          router.push("/admin");
-        } else {
-          router.push("/home");
-        }
+        setUserDirect(data.user);
+        const dest = data.user.role === "ADMIN" ? "/admin" : "/home";
+        router.replace(dest);
+        router.refresh();
       }
     } catch {
       setErrorMsg("Network error. Please try again.");
@@ -53,40 +52,43 @@ export default function LoginPage() {
   const handleQuickDemoFill = (u: string, p: string) => {
     setUsername(u);
     setPassword(p);
+    setErrorMsg(null);
   };
 
   return (
-    <div className="max-w-[440px] mx-auto px-4 py-16 md:py-24 flex flex-col gap-8">
-      {/* Header */}
+    <div className="max-w-[440px] mx-auto px-6 py-16 md:py-24 flex flex-col gap-8">
       <div>
-        <span className="eyebrow text-muted block mb-2">
-          AEC Student Sign In
-        </span>
-        <h1 className="font-sora font-light text-3xl md:text-4xl text-text tracking-tight">
-          Welcome <span className="font-semibold">back.</span>
+        <p className="text-xs font-medium text-primary mb-2">
+          Multi-Campus Student Sign In
+        </p>
+        <h1 className="font-display font-bold text-3xl md:text-4xl text-text tracking-tight">
+          Welcome back
         </h1>
         <p className="text-sm text-muted mt-2 leading-relaxed">
-          Sign in to your {siteConfig.college.name} student profile.
+          Sign in to your {siteConfig.name} student profile across colleges & universities.
         </p>
       </div>
 
-      {/* Form */}
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
         <div>
           <label className="text-xs font-medium text-muted block mb-1.5">
             Username
           </label>
           <div className="relative">
-            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-muted text-sm">
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted text-sm">
               @
             </span>
             <input
               type="text"
+              autoComplete="username"
               required
               value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="rohit_aec"
-              className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] pl-9 pr-4 py-3 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition"
+              onChange={(e) => {
+                setUsername(e.target.value);
+                if (errorMsg) setErrorMsg(null);
+              }}
+              placeholder="aarav_iit"
+              className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-lg pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/20 transition"
             />
           </div>
         </div>
@@ -106,16 +108,20 @@ export default function LoginPage() {
           </div>
           <input
             type="password"
+            autoComplete="current-password"
             required
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (errorMsg) setErrorMsg(null);
+            }}
             placeholder="••••••••"
-            className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-3 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition"
+            className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/20 transition"
           />
         </div>
 
         {errorMsg && (
-          <div className="p-3.5 rounded-[14px] bg-coral/10 border border-coral/30 flex items-center gap-2.5 text-xs text-coral">
+          <div className="p-3 rounded-lg bg-coral/10 border border-coral/30 flex items-center gap-2.5 text-xs text-coral">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
@@ -124,37 +130,35 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={isLoading || !username.trim() || !password}
-          className="w-full h-12 rounded-full bg-primary text-on-primary font-medium text-sm hover:opacity-95 disabled:opacity-40 transition flex items-center justify-center gap-2 mt-1"
+          className="w-full h-11 rounded-lg bg-primary text-on-primary font-medium text-sm hover:bg-primary-hover disabled:opacity-40 transition flex items-center justify-center gap-2 mt-1"
         >
           <span>{isLoading ? "Signing in..." : "Sign In"}</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       </form>
 
-      {/* Demo Fast Access Pills */}
       <div className="pt-6 border-t border-border flex flex-col gap-3">
-        <span className="eyebrow text-muted">
+        <span className="text-xs font-medium text-muted">
           Quick Demo Accounts
         </span>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => handleQuickDemoFill("rohit_aec", "StudentPassword2026!")}
-            className="text-xs px-3.5 py-1.5 rounded-full bg-soft/50 border border-border hover:border-primary text-primary transition"
+            onClick={() => handleQuickDemoFill("aarav_iit", "Aarav@2026")}
+            className="text-xs px-3 py-1.5 rounded-lg bg-surface-elevated border border-border hover:border-primary text-text transition"
           >
-            Student (@rohit_aec)
+            Student (@aarav_iit)
           </button>
           <button
             type="button"
-            onClick={() => handleQuickDemoFill("admin_aec", "AdminSecurePassword2026!")}
-            className="text-xs px-3.5 py-1.5 rounded-full bg-soft/50 border border-border hover:border-primary text-primary transition"
+            onClick={() => handleQuickDemoFill("campus_admin", "Admin@Loop2026")}
+            className="text-xs px-3 py-1.5 rounded-lg bg-surface-elevated border border-border hover:border-primary text-text transition"
           >
-            Admin (@admin_aec)
+            Admin (@campus_admin)
           </button>
         </div>
       </div>
 
-      {/* Switch to Signup */}
       <div className="pt-2 text-center text-xs text-muted">
         Don&apos;t have an account?{" "}
         <Link href="/signup" className="text-primary font-medium hover:underline">

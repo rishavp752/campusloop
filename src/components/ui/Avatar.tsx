@@ -69,7 +69,7 @@ export default function Avatar({
 
   return (
     <div
-      className={`rounded-full bg-gradient-to-tr from-[#7041D9] via-[#8B5CF6] to-[#FB7185] text-white font-sora font-semibold flex items-center justify-center shrink-0 tracking-tight shadow-sm select-none transition-transform duration-200 hover:scale-[1.03] ${sizeClasses[size]} ${className}`}
+      className={`rounded-full bg-gradient-to-tr from-primary via-[#4F63FF] to-[#1E34E0] text-on-primary font-display font-semibold flex items-center justify-center shrink-0 tracking-tight shadow-sm select-none transition-transform duration-200 hover:scale-[1.03] ${sizeClasses[size]} ${className}`}
     >
       <span>{initials}</span>
     </div>

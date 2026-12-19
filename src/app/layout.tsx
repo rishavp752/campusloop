@@ -48,21 +48,21 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Sora:wght@300;400;600&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700&display=swap"
           rel="stylesheet"
         />
         <script dangerouslySetInnerHTML={{ __html: antiFlashScript }} />
       </head>
-      <body className="antialiased bg-bg text-text min-h-screen selection:bg-primary/25 selection:text-text font-sans">
+      <body className="antialiased bg-bg text-text min-h-screen selection:bg-primary/20 selection:text-text font-sans">
         <ThemeProvider>
           <AuthProvider>
             <AmbientBackground />
-            <div className="min-h-screen flex flex-col bg-bg text-text relative z-10">
-              {/* Top Navigation Bar + Mobile Navigation */}
+            <div className="min-h-screen flex flex-col text-text relative z-10">
+              {/* Architectural Sticky Top Navigation + Mobile Dock */}
               <Navbar />
 
               {/* Main Content Viewport */}
-              <main className="flex-1 min-w-0 pt-20 md:pt-24 pb-28 md:pb-16">
+              <main className="flex-1 min-w-0 pt-16 pb-20 lg:pb-12">
                 {children}
               </main>
             </div>

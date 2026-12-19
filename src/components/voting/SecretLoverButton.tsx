@@ -58,7 +58,7 @@ export default function SecretLoverButton({
 
   const handleToggle = async () => {
     if (!user) {
-      setErrorMsg("Sign in with AEC account to send secret admiration.");
+      setErrorMsg("Sign in with your CampusLoop account to send secret admiration.");
       return;
     }
     if (isSelf) return;

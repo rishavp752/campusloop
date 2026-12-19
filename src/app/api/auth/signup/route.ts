@@ -14,6 +14,7 @@ export async function POST(req: Request) {
       username,
       password,
       displayName,
+      college,
       department,
       academicYear,
       acceptTerms,
@@ -32,7 +33,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Username is required." }, { status: 400 });
     }
 
-    const cleanUsername = username.trim().toLowerCase();
+    const cleanUsername = username.trim().toLowerCase().replace(/^@/, "");
     if (!/^[a-z0-9_]{3,20}$/.test(cleanUsername)) {
       return NextResponse.json(
         { error: "Username must be 3-20 characters long and contain only letters, numbers, and underscores." },
@@ -66,9 +67,12 @@ export async function POST(req: Request) {
 
     // Profile details
     const finalDisplayName = displayName?.trim() || cleanUsername;
+    const finalCollege =
+      typeof college === "string" && college.trim()
+        ? college.trim().slice(0, 100)
+        : "Independent Campus";
     const finalDept = department?.trim() || "Computer Science & Engineering";
     const finalYear = academicYear?.trim() || "1st Year";
-    const avatarUrl = `https://api.dicebear.com/7.x/bottts/svg?seed=${cleanUsername}`;
 
     // Transaction to create User, Profile, Settings
     const newUser = await prisma.$transaction(async (tx) => {
@@ -79,15 +83,15 @@ export async function POST(req: Request) {
           recoveryKeyHash,
           role: "STUDENT",
           status: "ACTIVE",
-          collegeMembershipStatus: "VERIFIED_AEC",
+          collegeMembershipStatus: "VERIFIED_STUDENT",
           profile: {
             create: {
               displayName: finalDisplayName,
-              college: "Asansol Engineering College",
+              college: finalCollege,
               department: finalDept,
               academicYear: finalYear,
-              avatarUrl,
-              interests: JSON.stringify(["Campus Life", "Tech", "AEC"]),
+              avatarUrl: null,
+              interests: JSON.stringify(["Campus Life", "Tech", "Community"]),
               skills: JSON.stringify([]),
               socialLinks: JSON.stringify({}),
               isPublic: true,
@@ -114,8 +118,8 @@ export async function POST(req: Request) {
         data: {
           userId: user.id,
           type: "SYSTEM",
-          title: "Welcome to CAMPUSLOOP! 🚀",
-          message: "Your AEC student account is live. Explore public profiles, set your bio, and join the campus conversation.",
+          title: "Welcome to CampusLoop!",
+          message: "Your student account is live. Explore profiles across campuses, set your bio, and join the conversation.",
           link: `/u/${user.username}`,
         },
       });
@@ -126,19 +130,26 @@ export async function POST(req: Request) {
     // Create session and set cookie
     await createSession(newUser.id);
 
-    return NextResponse.json({
-      success: true,
-      message: "Account created successfully.",
-      user: {
-        id: newUser.id,
-        username: newUser.username,
-        role: newUser.role,
-        displayName: newUser.profile?.displayName,
-        avatarUrl: newUser.profile?.avatarUrl,
+    return NextResponse.json(
+      {
+        success: true,
+        message: "Account created successfully.",
+        user: {
+          id: newUser.id,
+          username: newUser.username,
+          role: newUser.role,
+          status: newUser.status,
+          collegeMembershipStatus: newUser.collegeMembershipStatus,
+          createdAt: newUser.createdAt,
+          displayName: newUser.profile?.displayName,
+          avatarUrl: newUser.profile?.avatarUrl,
+          profile: newUser.profile,
+        },
+        // Raw recovery key is returned EXACTLY ONCE here for user backup
+        recoveryKey: rawRecoveryKey,
       },
-      // Raw recovery key is returned EXACTLY ONCE here for user backup
-      recoveryKey: rawRecoveryKey,
-    });
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (error) {
     console.error("Signup error:", error);
     return NextResponse.json(

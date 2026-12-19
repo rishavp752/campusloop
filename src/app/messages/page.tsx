@@ -520,7 +520,7 @@ function MessagesContent() {
                           {req.sender.displayName}
                         </Link>
                         <p className="text-[11px] text-muted truncate">
-                          @{req.sender.username} · {req.sender.department || "AEC"}
+                          @{req.sender.username} · {req.sender.department || "Student"}
                         </p>
                       </div>
                     </div>

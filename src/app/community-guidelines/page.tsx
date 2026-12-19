@@ -16,7 +16,7 @@ export default function CommunityGuidelinesPage() {
 
       <div>
         <span className="eyebrow text-muted block mb-2">
-          AEC Community Standard
+          CampusLoop Community Standard
         </span>
         <h1 className="font-sora font-light text-3xl md:text-4xl text-text tracking-tight">
           Community <span className="font-semibold">guidelines.</span>

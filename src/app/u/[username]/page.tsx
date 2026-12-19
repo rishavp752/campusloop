@@ -137,8 +137,9 @@ export default async function UserProfilePage({
   } catch {}
 
   const displayName = user.profile?.displayName || user.username;
-  const dept = user.profile?.department || "Asansol Engineering College";
-  const year = user.profile?.academicYear || "AEC Student";
+  const college = user.profile?.college || "CampusLoop Member";
+  const dept = user.profile?.department || "Student";
+  const year = user.profile?.academicYear || "Student";
   const joinDate = new Date(user.createdAt).toLocaleDateString("en-US", {
     month: "short",
     year: "numeric",
@@ -228,7 +229,7 @@ export default async function UserProfilePage({
           <span>·</span>
           <span>{year}</span>
           <span>·</span>
-          <span>AEC (Self-declared)</span>
+          <span>{college}</span>
           <span>·</span>
           <span>Joined {joinDate}</span>
         </div>

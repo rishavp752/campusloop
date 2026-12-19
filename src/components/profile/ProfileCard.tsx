@@ -11,6 +11,7 @@ interface ProfileCardProps {
     username: string;
     displayName: string;
     bio?: string | null;
+    college?: string | null;
     department?: string | null;
     academicYear?: string | null;
     avatarUrl?: string | null;
@@ -27,16 +28,21 @@ interface ProfileCardProps {
 
 export default function ProfileCard({ student }: ProfileCardProps) {
   const shortDept = student.department
-    ? student.department.replace("Engineering", "Engg").replace("Computer Science & Engg", "CSE")
-    : "AEC";
+    ? student.department
+        .replace("Engineering", "Engg")
+        .replace("Computer Science & Engg", "CSE")
+        .replace("Electronics & Communication Engg", "ECE")
+        .replace("Electronics & Communication", "ECE")
+        .replace("Information Technology", "IT")
+    : "Student";
 
   return (
     <Link
       href={`/u/${student.username}`}
-      className="hairline rounded-2xl p-5 bg-surface-elevated/40 hover:bg-surface-elevated hover:border-primary/40 transition-all flex flex-col justify-between group"
+      className="hairline rounded-xl p-5 bg-surface-elevated hover:border-primary/50 transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between group"
     >
-      <div className="space-y-4">
-        {/* Top: Avatar, Name & Green % Badge */}
+      <div className="space-y-3.5">
+        {/* Top: Avatar, Name & Unboxed Tabular Percentage */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Avatar
@@ -46,7 +52,7 @@ export default function ProfileCard({ student }: ProfileCardProps) {
               size="lg"
             />
             <div className="min-w-0">
-              <h3 className="font-sora font-semibold text-base text-text truncate group-hover:text-primary transition-colors">
+              <h3 className="font-display font-semibold text-[15px] text-text truncate group-hover:text-primary transition-colors">
                 {student.displayName}
               </h3>
               <p className="text-xs text-muted truncate">@{student.username}</p>
@@ -54,22 +60,28 @@ export default function ProfileCard({ student }: ProfileCardProps) {
           </div>
 
           {student.totalVotes > 0 && (
-            <span className="shrink-0 bg-green/10 text-green font-sora font-medium text-xs px-2.5 py-0.5 rounded-full tabular-nums">
+            <span className="shrink-0 text-green font-mono font-medium text-xs tabular-nums pt-0.5">
               {student.greenPercentage}%
             </span>
           )}
         </div>
 
-        {/* Department + Year Chips */}
-        <div className="flex flex-wrap gap-1.5">
-          <span className="bg-soft px-2.5 py-0.5 rounded-full text-xs text-text">
-            {shortDept}
-          </span>
-          {student.academicYear && (
-            <span className="bg-soft px-2.5 py-0.5 rounded-full text-xs text-text">
-              {student.academicYear}
-            </span>
+        {/* Clean Unboxed Metadata */}
+        <div className="space-y-1">
+          {student.college && (
+            <p className="text-xs font-medium text-text/80 truncate">
+              {student.college}
+            </p>
           )}
+          <div className="flex items-center gap-1.5 text-xs text-muted flex-wrap">
+            <span>{shortDept}</span>
+            {student.academicYear && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{student.academicYear}</span>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Bio or Interests */}
@@ -78,18 +90,14 @@ export default function ProfileCard({ student }: ProfileCardProps) {
             {student.bio}
           </p>
         ) : student.interests && student.interests.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
-            {student.interests.slice(0, 3).map((item, idx) => (
-              <span key={idx} className="text-xs text-muted">
-                #{item}
-              </span>
-            ))}
-          </div>
+          <p className="text-xs text-muted truncate">
+            {student.interests.slice(0, 3).join(" · ")}
+          </p>
         ) : null}
       </div>
 
       {/* Footer link */}
-      <div className="pt-4 mt-3 hairline-t flex items-center justify-between text-xs text-muted group-hover:text-primary transition-colors">
+      <div className="pt-3.5 mt-4 hairline-t flex items-center justify-between text-xs text-muted group-hover:text-primary transition-colors">
         <span>View profile</span>
         <ArrowUpRight className="w-3.5 h-3.5 stroke-[2] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
       </div>

@@ -37,6 +37,7 @@ interface AuthContextType {
     unreadMessages: number;
     pendingRequests: number;
   };
+  setUserDirect: (u: UserProfileData | null) => void;
   refreshUser: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -45,6 +46,7 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   isLoading: true,
   counts: { unreadNotifications: 0, unreadMessages: 0, pendingRequests: 0 },
+  setUserDirect: () => {},
   refreshUser: async () => {},
   logout: async () => {},
 });
@@ -60,12 +62,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      const res = await fetch("/api/auth/me");
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         setUser(data.user);
         if (data.counts) {
           setCounts(data.counts);
+        } else {
+          setCounts({ unreadNotifications: 0, unreadMessages: 0, pendingRequests: 0 });
         }
       } else {
         setUser(null);
@@ -79,15 +83,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     refreshUser();
-    // Poll for notifications & messages updates every 15s when tab is active
-    const interval = setInterval(refreshUser, 15000);
-    return () => clearInterval(interval);
   }, [refreshUser]);
+
+  useEffect(() => {
+    if (!user) return;
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      refreshUser();
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [user, refreshUser]);
+
+  const setUserDirect = useCallback((u: UserProfileData | null) => {
+    setUser(u);
+    setIsLoading(false);
+  }, []);
 
   const logout = async () => {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
       setUser(null);
+      setCounts({ unreadNotifications: 0, unreadMessages: 0, pendingRequests: 0 });
       window.location.href = "/";
     } catch (e) {
       console.error("Logout failed:", e);
@@ -95,7 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, counts, refreshUser, logout }}>
+    <AuthContext.Provider value={{ user, isLoading, counts, setUserDirect, refreshUser, logout }}>
       {children}
     </AuthContext.Provider>
   );

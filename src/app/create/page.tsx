@@ -96,7 +96,7 @@ export default function CreatePage() {
           Sign In Required
         </h2>
         <p className="text-xs text-muted leading-relaxed">
-          Only AEC students can publish anonymous posts and campus polls.
+          Only signed-in students can publish anonymous posts and campus polls.
         </p>
         <Link
           href="/login"
@@ -126,7 +126,7 @@ export default function CreatePage() {
           New <span className="font-semibold">buzz.</span>
         </h1>
         <p className="text-sm text-muted mt-2 leading-relaxed">
-          Your identity is never shown to peers. Speak freely and adhere to AEC community standards.
+          Your identity is never shown to peers. Speak freely and adhere to CampusLoop community standards.
         </p>
       </div>
 
@@ -147,7 +147,7 @@ export default function CreatePage() {
               Attach Campus Poll
             </span>
             <span className="text-xs text-muted">
-              Add voting options for fellow AEC students
+              Add voting options for fellow students across campus
             </span>
           </div>
           <button

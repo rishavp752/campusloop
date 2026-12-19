@@ -83,10 +83,10 @@ export async function POST(req: Request) {
     const generatedCodes: string[] = [];
 
     for (let i = 0; i < numToGenerate; i++) {
-      let code = generateInviteCode("AEC");
+      let code = generateInviteCode("LOOP");
       // Ensure unique in loop
       const exists = await prisma.invitationCode.findUnique({ where: { code } });
-      if (exists) code = generateInviteCode("AEC");
+      if (exists) code = generateInviteCode("LOOP");
 
       await prisma.invitationCode.create({
         data: {

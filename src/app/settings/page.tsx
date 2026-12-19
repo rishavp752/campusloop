@@ -12,6 +12,7 @@ export default function SettingsPage() {
   const [formData, setFormData] = useState({
     displayName: "",
     bio: "",
+    college: "",
     department: siteConfig.college.departments[0],
     academicYear: siteConfig.college.years[0],
     interests: "",
@@ -55,6 +56,7 @@ export default function SettingsPage() {
       setFormData({
         displayName: user.profile.displayName || "",
         bio: user.profile.bio || "",
+        college: user.profile.college || "",
         department: user.profile.department || siteConfig.college.departments[0],
         academicYear: user.profile.academicYear || siteConfig.college.years[0],
         interests: interestsArr.join(", "),
@@ -111,6 +113,7 @@ export default function SettingsPage() {
           body: JSON.stringify({
             displayName: formData.displayName.trim(),
             bio: formData.bio.trim(),
+            college: formData.college.trim(),
             department: formData.department,
             academicYear: formData.academicYear,
             avatarUrl: formData.avatarUrl ? formData.avatarUrl.trim() : null,
@@ -199,6 +202,25 @@ export default function SettingsPage() {
                 placeholder="Share a short bio with campus..."
                 className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] p-3 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 resize-none transition-all"
               />
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-text block mb-1">
+                College / University
+              </label>
+              <input
+                type="text"
+                list="campusloop-colleges"
+                value={formData.college}
+                onChange={(e) => setFormData({ ...formData, college: e.target.value })}
+                placeholder="Enter your college or university name"
+                className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-2.5 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition-all"
+              />
+              <datalist id="campusloop-colleges">
+                {siteConfig.college.featuredColleges.map((col) => (
+                  <option key={col} value={col} />
+                ))}
+              </datalist>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

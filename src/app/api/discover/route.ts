@@ -8,6 +8,7 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const query = searchParams.get("q")?.toLowerCase().trim() || "";
+    const college = searchParams.get("college")?.trim() || "";
     const department = searchParams.get("department") || "";
     const academicYear = searchParams.get("year") || "";
 
@@ -17,20 +18,23 @@ export async function GET(req: Request) {
         role: "STUDENT",
         profile: {
           isPublic: true,
+          ...(college && { college: { contains: college } }),
           ...(department && { department }),
           ...(academicYear && { academicYear }),
         },
       },
       include: {
         profile: true,
-        votesReceived: true,
+        votesReceived: {
+          select: { type: true },
+        },
         _count: {
           select: {
             secretLoversReceived: true,
           },
         },
       },
-      take: 50,
+      take: 60,
     });
 
     const students = users
@@ -58,6 +62,7 @@ export async function GET(req: Request) {
           username: u.username,
           displayName: u.profile?.displayName || u.username,
           bio: u.profile?.bio,
+          college: u.profile?.college || "CampusLoop Member",
           department: u.profile?.department,
           academicYear: u.profile?.academicYear,
           interests: parsedInterests,
@@ -73,7 +78,7 @@ export async function GET(req: Request) {
       })
       .filter((s) => {
         if (!query) return true;
-        const haystack = `${s.username} ${s.displayName} ${s.bio || ""} ${s.department} ${s.interests.join(" ")} ${s.skills.join(" ")}`.toLowerCase();
+        const haystack = `${s.username} ${s.displayName} ${s.college} ${s.bio || ""} ${s.department} ${s.interests.join(" ")} ${s.skills.join(" ")}`.toLowerCase();
         return haystack.includes(query);
       });
 

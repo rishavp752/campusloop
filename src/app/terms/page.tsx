@@ -41,7 +41,7 @@ export default function TermsOfServicePage() {
             2. Student Community Membership
           </h2>
           <p className="text-xs text-muted leading-relaxed">
-            Account registration is open to members of Asansol Engineering College. Users confirm their department and academic year during registration and agree to abide by our Community Guidelines.
+            Account registration is open to students across all colleges and universities. Users confirm their college, department, and academic year during registration and agree to abide by our Community Guidelines.
           </p>
         </section>
 

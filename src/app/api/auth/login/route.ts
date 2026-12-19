@@ -14,7 +14,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const cleanUsername = username.trim().toLowerCase();
+    const cleanUsername = String(username).trim().toLowerCase().replace(/^@/, "");
     const user = await prisma.user.findUnique({
       where: { username: cleanUsername },
       include: {
@@ -47,16 +47,23 @@ export async function POST(req: Request) {
     // Set session cookie
     await createSession(user.id);
 
-    return NextResponse.json({
-      success: true,
-      user: {
-        id: user.id,
-        username: user.username,
-        role: user.role,
-        displayName: user.profile?.displayName,
-        avatarUrl: user.profile?.avatarUrl,
+    return NextResponse.json(
+      {
+        success: true,
+        user: {
+          id: user.id,
+          username: user.username,
+          role: user.role,
+          status: user.status,
+          collegeMembershipStatus: user.collegeMembershipStatus,
+          createdAt: user.createdAt,
+          displayName: user.profile?.displayName,
+          avatarUrl: user.profile?.avatarUrl,
+          profile: user.profile,
+        },
       },
-    });
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (error) {
     console.error("Login error:", error);
     return NextResponse.json(

@@ -5,8 +5,6 @@ import { formatRelativeTime } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import {
   Shield,
-  MessageSquare,
-  Send,
   CheckCircle2,
   AlertCircle,
 } from "lucide-react";
@@ -47,10 +45,17 @@ export interface PostItem {
 }
 
 const REACTION_CONFIG: { type: string; label: string }[] = [
-  { type: "FIRE", label: "Fire" },
-  { type: "LOVE", label: "Love" },
-  { type: "HAHA", label: "Haha" },
+  { type: "FIRE", label: "Resonate" },
+  { type: "LOVE", label: "Support" },
+  { type: "HAHA", label: "Relatable" },
 ];
+
+const TAG_LABELS: Record<string, string> = {
+  confession: "Confession",
+  "hot take": "Hot Take",
+  question: "Question",
+  crush: "Crush Note",
+};
 
 export default function PostCard({ post }: { post: PostItem }) {
   const { user } = useAuth();
@@ -59,7 +64,6 @@ export default function PostCard({ post }: { post: PostItem }) {
   const [poll, setPoll] = useState<PollData | null>(post.poll);
   const [isVotingPoll, setIsVotingPoll] = useState(false);
 
-  // Comments state
   const [showComments, setShowComments] = useState(false);
   const [comments, setComments] = useState<any[]>([]);
   const [commentsCount, setCommentsCount] = useState(post.commentsCount || 0);
@@ -92,7 +96,6 @@ export default function PostCard({ post }: { post: PostItem }) {
         body: JSON.stringify({ type }),
       });
     } catch {
-      // rollback
       setUserReactions(userReactions);
       setReactions(reactions);
     }
@@ -137,7 +140,6 @@ export default function PostCard({ post }: { post: PostItem }) {
         setComments(data.comments || []);
       }
     } catch {
-      // fail silently
     } finally {
       setIsLoadingComments(false);
     }
@@ -173,58 +175,43 @@ export default function PostCard({ post }: { post: PostItem }) {
 
   const timeAgo = formatRelativeTime(post.createdAt);
 
-  // Extract category tag if present (e.g. "[hot take] ...", "[crush] ...")
-  let tag: "confession" | "hot take" | "question" | "crush" = "confession";
+  let tag = "confession";
   let displayContent = post.content;
   const tagMatch = post.content.match(/^\[(confession|hot take|question|crush)\]\s*/i);
   if (tagMatch) {
-    tag = tagMatch[1].toLowerCase() as any;
+    tag = tagMatch[1].toLowerCase();
     displayContent = post.content.slice(tagMatch[0].length);
   }
 
-  const TAG_STYLES: Record<string, string> = {
-    confession: "border-[#b98cff]/35 bg-[#b98cff]/12 text-[#d8b4fe]",
-    "hot take": "border-coral/35 bg-coral/12 text-coral",
-    question: "border-[#38bdf8]/35 bg-[#38bdf8]/12 text-[#7dd3fc]",
-    crush: "border-[#f472b6]/35 bg-[#f472b6]/12 text-[#fbcfe8]",
-  };
-
   return (
     <motion.article
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: "easeOut" }}
+      initial={{ opacity: 0, y: 14 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.15 }}
+      transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
       className="hairline-b pb-7 mb-7 last:border-b-0"
     >
-      {/* Header Row: 32px mask icon, "Anonymous Student", Tag Badge, "· 58m · AEC" */}
+      {/* Header Row: Clean Unboxed Metadata */}
       <div className="flex items-center justify-between gap-2.5 flex-wrap">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-full bg-soft flex items-center justify-center text-primary shrink-0 border border-border/40">
-            <Shield className="w-4 h-4 stroke-[2]" />
+          <div className="w-8 h-8 rounded-lg bg-soft flex items-center justify-center text-primary shrink-0 border border-border">
+            <Shield className="w-4 h-4 stroke-[1.8]" />
           </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="font-sans font-semibold text-sm text-text">
+          <div className="flex items-center gap-1.5 flex-wrap text-xs">
+            <span className="font-display font-semibold text-sm text-text">
               Anonymous Student
             </span>
-            <span className="text-muted text-xs">
-              · {timeAgo} · AEC
-            </span>
+            <span className="text-muted">·</span>
+            <span className="text-muted">{timeAgo}</span>
+            <span className="text-muted">·</span>
+            <span className="text-primary font-medium">{TAG_LABELS[tag] || "Note"}</span>
           </div>
         </div>
-
-        {/* Category Tag Pill */}
-        <span
-          className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold tracking-wide uppercase border ${
-            TAG_STYLES[tag] || TAG_STYLES.confession
-          }`}
-        >
-          {tag}
-        </span>
       </div>
 
-      {/* Body: Sora 400, 20px desktop / 17px mobile, line-height 1.55 */}
+      {/* Body Prose */}
       <div className="my-3.5">
-        <p className="font-sora font-normal text-[17px] md:text-[20px] leading-[1.55] tracking-[-0.01em] text-text whitespace-pre-line">
+        <p className="font-display font-normal text-[16px] md:text-[18px] leading-[1.6] tracking-[-0.01em] text-text whitespace-pre-line">
           {displayContent}
         </p>
       </div>
@@ -249,21 +236,19 @@ export default function PostCard({ post }: { post: PostItem }) {
                   type="button"
                   disabled={hasVoted || isVotingPoll}
                   onClick={() => handleVotePoll(opt.id)}
-                  className={`relative w-full text-left rounded-xl overflow-hidden py-3 px-4 flex items-center justify-between text-sm transition-all ${
+                  className={`relative w-full text-left rounded-lg overflow-hidden py-2.5 px-4 flex items-center justify-between text-sm transition-colors ${
                     isSelected
                       ? "border border-primary font-medium"
-                      : "border border-border/60 hover:border-border"
+                      : "border border-border hover:border-muted"
                   }`}
                 >
-                  {/* Soft fill bar */}
                   <div
                     style={{ width: `${hasVoted ? opt.percentage : 0}%` }}
                     className={`absolute inset-y-0 left-0 transition-all duration-500 ${
-                      isSelected ? "bg-primary/20" : "bg-soft"
+                      isSelected ? "bg-primary/15" : "bg-soft"
                     }`}
                   />
 
-                  {/* Label */}
                   <span className="relative z-10 text-text truncate pr-2 flex items-center gap-2">
                     {isSelected && (
                       <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
@@ -271,9 +256,8 @@ export default function PostCard({ post }: { post: PostItem }) {
                     {opt.text}
                   </span>
 
-                  {/* Percentage */}
                   {hasVoted && (
-                    <span className="relative z-10 font-sora font-normal text-xs text-muted tabular-nums shrink-0">
+                    <span className="relative z-10 font-mono text-xs text-muted tabular-nums shrink-0">
                       {opt.percentage}%
                     </span>
                   )}
@@ -282,20 +266,16 @@ export default function PostCard({ post }: { post: PostItem }) {
             })}
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-muted pt-1">
+          <div className="flex items-center justify-between text-[11px] text-muted pt-1 font-mono tabular-nums">
             <span>{poll.totalVotes} votes cast</span>
-            {poll.isExpired ? (
-              <span>Poll concluded</span>
-            ) : (
-              <span>Active poll</span>
-            )}
+            <span>{poll.isExpired ? "Poll concluded" : "Active poll"}</span>
           </div>
         </div>
       )}
 
-      {/* Reaction Row: plain text reactions + comment count on right */}
-      <div className="flex items-center justify-between text-[13px] pt-1">
-        <div className="flex items-center gap-4">
+      {/* Reaction Row */}
+      <div className="flex items-center justify-between text-xs pt-1">
+        <div className="flex items-center gap-3">
           {REACTION_CONFIG.map(({ type, label }) => {
             const count = reactions[type] || 0;
             const isActive = userReactions.includes(type);
@@ -304,18 +284,16 @@ export default function PostCard({ post }: { post: PostItem }) {
               <motion.button
                 key={type}
                 type="button"
-                whileTap={{ scale: 0.86 }}
-                whileHover={{ scale: 1.05 }}
-                transition={{ type: "spring", stiffness: 500, damping: 22 }}
+                whileTap={{ scale: 0.92 }}
                 onClick={() => handleReaction(type)}
-                className={`transition-all font-sans cursor-pointer flex items-center gap-1 px-2 py-0.5 rounded-full text-xs ${
+                className={`transition-colors font-sans cursor-pointer flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs ${
                   isActive
                     ? "text-primary font-medium bg-primary/10"
-                    : "text-muted hover:text-text hover:bg-soft/50"
+                    : "text-muted hover:text-text hover:bg-soft"
                 }`}
               >
-                <span>{label}</span>{" "}
-                <span className="tabular-nums">{count}</span>
+                <span>{label}</span>
+                <span className="font-mono tabular-nums">{count}</span>
               </motion.button>
             );
           })}
@@ -324,9 +302,9 @@ export default function PostCard({ post }: { post: PostItem }) {
         <button
           type="button"
           onClick={loadComments}
-          className="text-muted hover:text-text transition-colors text-xs"
+          className="text-muted hover:text-text transition-colors text-xs font-medium"
         >
-          {commentsCount} {commentsCount === 1 ? "comment" : "comments"}
+          {commentsCount} {commentsCount === 1 ? "reply" : "replies"}
         </button>
       </div>
 
@@ -344,9 +322,8 @@ export default function PostCard({ post }: { post: PostItem }) {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden mt-4 pt-4 border-t border-border/50"
+            className="overflow-hidden mt-4 pt-4 border-t border-border"
           >
-            {/* Comment composer */}
             {user ? (
               <form onSubmit={handleAddComment} className="flex gap-2 mb-4">
                 <input
@@ -354,12 +331,12 @@ export default function PostCard({ post }: { post: PostItem }) {
                   value={commentInput}
                   onChange={(e) => setCommentInput(e.target.value)}
                   placeholder="Add a reply..."
-                  className="flex-1 bg-input-bg border border-input-border rounded-full px-4 py-2 text-sm text-input-text placeholder:text-input-placeholder focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition"
+                  className="flex-1 bg-input-bg border border-input-border rounded-lg px-3.5 py-2 text-sm text-input-text placeholder:text-input-placeholder focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition"
                 />
                 <button
                   type="submit"
                   disabled={isSubmittingComment || !commentInput.trim()}
-                  className="px-4 py-2 rounded-full bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover disabled:opacity-50 transition-colors shadow-sm shrink-0"
+                  className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover disabled:opacity-50 transition-colors shrink-0"
                 >
                   Reply
                 </button>
@@ -367,24 +344,23 @@ export default function PostCard({ post }: { post: PostItem }) {
             ) : (
               <p className="text-xs text-muted mb-3">
                 <a href="/login" className="text-primary hover:underline">
-                  Log in
+                  Sign in
                 </a>{" "}
                 to join this campus discussion.
               </p>
             )}
 
-            {/* Comments list */}
             {isLoadingComments ? (
-              <p className="text-xs text-muted py-2">Loading discussion...</p>
+              <p className="text-xs text-muted py-2">Loading replies...</p>
             ) : comments.length === 0 ? (
-              <p className="text-xs text-muted py-2">No replies yet. Be the first to chime in.</p>
+              <p className="text-xs text-muted py-2">No replies yet. Be the first to respond.</p>
             ) : (
               <div className="space-y-3">
                 {comments.map((c) => (
-                  <div key={c.id} className="text-xs py-1.5 border-b border-border/30 last:border-b-0">
+                  <div key={c.id} className="text-xs py-1.5 border-b border-border/50 last:border-b-0">
                     <div className="flex items-center gap-2 mb-1">
                       <span className="font-semibold text-text">
-                        {c.author?.displayName || c.author?.username || "AEC Student"}
+                        {c.author?.displayName || c.author?.username || "Campus Student"}
                       </span>
                       <span className="text-muted text-[11px]">
                         · {formatRelativeTime(c.createdAt)}

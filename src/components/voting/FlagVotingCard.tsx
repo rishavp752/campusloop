@@ -38,7 +38,7 @@ export default function FlagVotingCard({
 
   const handleVote = async (type: "GREEN" | "RED") => {
     if (!user) {
-      setErrorMsg("Please sign in with your AEC account to cast a flag.");
+      setErrorMsg("Please sign in with your CampusLoop account to cast a flag.");
       return;
     }
     if (isSelf) {

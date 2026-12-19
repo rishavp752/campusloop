@@ -21,7 +21,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const cleanUsername = username.trim().toLowerCase();
+    const cleanUsername = String(username).trim().toLowerCase().replace(/^@/, "");
     const user = await prisma.user.findUnique({
       where: { username: cleanUsername },
     });

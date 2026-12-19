@@ -61,57 +61,53 @@ export default function CrushesPage() {
     <div className="max-w-3xl mx-auto px-5 py-8 md:py-12 flex flex-col gap-8">
       {/* Header */}
       <div>
-        <span className="eyebrow text-coral block mb-2 flex items-center gap-1.5">
+        <p className="text-xs font-medium text-coral mb-2 flex items-center gap-1.5">
           <Lock className="w-3.5 h-3.5" />
-          <span>TOP SECRET · MUTUAL REVEAL</span>
-        </span>
-        <h1 className="font-display font-semibold text-3xl md:text-5xl tracking-tight text-text flex items-center gap-3">
-          <Heart className="w-8 h-8 md:w-10 md:h-10 fill-coral text-coral" />
-          <span>Secret Crushes</span>
+          <span>Mutual Reveal</span>
+        </p>
+        <h1 className="font-display font-bold text-3xl md:text-5xl tracking-tight text-text">
+          Secret Crushes
         </h1>
         <p className="text-sm text-muted mt-2 max-w-xl leading-relaxed">
-          Names stay sealed until you crush them back. When both students crush on each other, a mutual match is instantly unlocked!
+          Names stay sealed until you crush them back. When both students select each other, a mutual match is instantly unlocked.
         </p>
       </div>
 
       {isLoading ? (
         <div className="space-y-6 animate-pulse">
-          <div className="h-44 rounded-3xl bg-soft/30" />
-          <div className="h-28 rounded-2xl bg-soft/20" />
+          <div className="h-44 rounded-2xl bg-soft" />
+          <div className="h-28 rounded-xl bg-soft/60" />
         </div>
       ) : (
         <div className="flex flex-col gap-8">
           {/* STAT CARD: TOTAL ADMIRERS */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.98, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4 }}
-            className="glass relative overflow-hidden rounded-[30px] p-8 md:p-10 text-center shadow-xl"
+            className="rounded-2xl border border-border bg-surface-elevated p-8 md:p-10 text-center"
           >
-            {/* Coral Radial Backdrop */}
-            <div className="absolute inset-0 bg-[radial-gradient(120%_100%_at_50%_0%,rgba(255,77,99,0.18),transparent_65%)] pointer-events-none" />
-
-            <div className="relative z-10 flex flex-col items-center">
-              <div className="w-12 h-12 rounded-full bg-coral/15 text-coral flex items-center justify-center mb-3">
-                <Heart className="w-6 h-6 fill-coral" />
+            <div className="flex flex-col items-center">
+              <div className="w-11 h-11 rounded-xl bg-coral/10 text-coral flex items-center justify-center mb-3">
+                <Heart className="w-5 h-5" />
               </div>
 
-              <span className="font-display font-bold text-5xl md:text-6xl text-text leading-none tabular-nums">
+              <span className="font-mono font-bold text-5xl md:text-6xl text-text leading-none tabular-nums">
                 {data.admirersCount}
               </span>
 
-              <p className="mt-2 font-display text-sm md:text-base font-semibold text-text">
+              <p className="mt-3 font-display text-sm md:text-base font-semibold text-text">
                 {data.admirersCount === 1 ? "student secretly admires you" : "students secretly admire you"}
               </p>
 
               <p className="text-xs text-muted max-w-sm mt-1 leading-relaxed">
-                Identities remain encrypted and completely confidential until you crush on them too.
+                Identities remain encrypted and confidential until you select them too.
               </p>
 
               {data.admirersCount > 0 && (
-                <div className="mt-4 flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-elevated/70 hairline text-[11px] text-muted">
+                <div className="mt-4 flex items-center gap-1.5 text-xs text-muted">
                   <ShieldCheck className="w-3.5 h-3.5 text-primary" />
-                  <span>100% anonymous & secure</span>
+                  <span>100% anonymous & sealed</span>
                 </div>
               )}
             </div>
@@ -125,8 +121,8 @@ export default function CrushesPage() {
                 <h2 className="font-display font-semibold text-xl text-text">
                   Mutual Crushes
                 </h2>
-                <span className="px-2 py-0.5 rounded-full bg-coral/15 text-coral text-xs font-semibold">
-                  {data.mutualMatches.length}
+                <span className="font-mono text-xs text-coral tabular-nums">
+                  ({data.mutualMatches.length})
                 </span>
               </div>
 
@@ -136,7 +132,7 @@ export default function CrushesPage() {
                     key={match.id}
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="glass rounded-2xl p-4 flex items-center justify-between border-coral/30 shadow-md"
+                    className="rounded-xl border border-coral/35 bg-surface-elevated p-4 flex items-center justify-between"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Avatar
@@ -144,27 +140,27 @@ export default function CrushesPage() {
                         username={match.username}
                         src={match.avatarUrl}
                         size="md"
-                        className="ring-2 ring-coral/40"
+                        className="ring-1 ring-coral/40"
                       />
                       <div className="min-w-0">
                         <p className="font-display font-semibold text-sm text-text truncate">
                           {match.displayName}
                         </p>
-                        <p className="text-[11px] text-muted truncate">
+                        <p className="text-xs text-muted truncate">
                           @{match.username} · {match.department}
                         </p>
-                        <span className="text-[10px] text-coral font-medium flex items-center gap-1 mt-0.5">
-                          <span>💕 Mutual feeling</span>
+                        <span className="text-xs text-coral font-medium mt-0.5 block">
+                          Mutual match
                         </span>
                       </div>
                     </div>
 
                     <Link
                       href="/messages"
-                      className="px-3.5 py-1.5 rounded-full bg-primary text-on-primary text-xs font-semibold hover:bg-primary-hover flex items-center gap-1.5 transition-all shadow-sm shrink-0"
+                      className="px-3.5 py-2 rounded-lg bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover flex items-center gap-1.5 transition-colors shrink-0"
                     >
                       <MessageCircle className="w-3.5 h-3.5" />
-                      <span>Say Hi</span>
+                      <span>Message</span>
                     </Link>
                   </motion.div>
                 ))}

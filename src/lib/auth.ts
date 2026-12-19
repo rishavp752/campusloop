@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { prisma } from "@/lib/db";
 
 const SESSION_COOKIE_NAME = "campusloop_session";
@@ -36,7 +36,7 @@ export async function verifyPassword(password: string, combinedHash: string): Pr
 
 // Generates a human-friendly, cryptographically secure recovery key: LOOP-XXXX-XXXX-XXXX-XXXX
 export function generateRecoveryKey(): string {
-  const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // exclude 0, 1, O, I for clarity
+  const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
   let result = "LOOP";
   const bytes = crypto.randomBytes(16);
   for (let i = 0; i < 16; i++) {
@@ -53,7 +53,7 @@ export function hashRecoveryKey(recoveryKey: string): string {
 }
 
 // Generate random invite code
-export function generateInviteCode(batchPrefix = "AEC"): string {
+export function generateInviteCode(batchPrefix = "LOOP"): string {
   const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
   const bytes = crypto.randomBytes(8);
   let code = `${batchPrefix}-`;
@@ -64,9 +64,28 @@ export function generateInviteCode(batchPrefix = "AEC"): string {
   return code;
 }
 
-// Hash session token for secure DB storage
 function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function isHttpsRequest(): boolean {
+  try {
+    const hdrs = headers();
+    const proto = (hdrs.get("x-forwarded-proto") || "").toLowerCase();
+    const origin = (hdrs.get("origin") || "").toLowerCase();
+    const referer = (hdrs.get("referer") || "").toLowerCase();
+    const host = (hdrs.get("x-forwarded-host") || hdrs.get("host") || "").toLowerCase();
+    if (proto.includes("https") || origin.startsWith("https://") || referer.startsWith("https://")) {
+      return true;
+    }
+    if (host.includes("run.app")) {
+      return true;
+    }
+    if (host.startsWith("localhost") || host.startsWith("127.0.0.1")) {
+      return false;
+    }
+  } catch {}
+  return false;
 }
 
 // Create new session
@@ -83,11 +102,12 @@ export async function createSession(userId: string): Promise<string> {
     },
   });
 
+  const https = isHttpsRequest();
   const cookieStore = cookies();
   cookieStore.set(SESSION_COOKIE_NAME, rawToken, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    secure: https,
+    sameSite: https ? "none" : "lax",
     path: "/",
     maxAge: SESSION_MAX_AGE_SECONDS,
   });
@@ -144,7 +164,14 @@ export async function destroySession(): Promise<void> {
         where: { sessionToken: hashedToken },
       });
     }
-    cookieStore.delete(SESSION_COOKIE_NAME);
+    const https = isHttpsRequest();
+    cookieStore.set(SESSION_COOKIE_NAME, "", {
+      httpOnly: true,
+      secure: https,
+      sameSite: https ? "none" : "lax",
+      path: "/",
+      maxAge: 0,
+    });
   } catch (error) {
     console.error("Auth destroySession error:", error);
   }

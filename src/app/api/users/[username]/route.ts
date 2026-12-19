@@ -118,7 +118,7 @@ export async function GET(
         username: targetUser.username,
         displayName: targetUser.profile?.displayName || targetUser.username,
         bio: targetUser.profile?.bio,
-        college: targetUser.profile?.college || "Asansol Engineering College",
+        college: targetUser.profile?.college || "CampusLoop Member",
         department: targetUser.profile?.showDepartment ? targetUser.profile?.department : null,
         academicYear: targetUser.profile?.showYear ? targetUser.profile?.academicYear : null,
         interests: targetUser.profile?.showInterests ? parsedInterests : [],

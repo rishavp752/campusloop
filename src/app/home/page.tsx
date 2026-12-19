@@ -9,6 +9,7 @@ import Avatar from "@/components/ui/Avatar";
 import NewBuzzButton from "@/components/posts/NewBuzzButton";
 import ScoreDisplay from "@/components/profile/ScoreDisplay";
 import HomeDualFeed from "@/components/home/HomeDualFeed";
+import { Gamepad2, ArrowRight } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +38,9 @@ export default async function AuthenticatedHomePage() {
     take: 4,
     include: {
       profile: true,
-      votesReceived: true,
+      votesReceived: {
+        select: { type: true },
+      },
       _count: { select: { secretLoversReceived: true } },
     },
   });
@@ -52,7 +55,7 @@ export default async function AuthenticatedHomePage() {
     const rating = calculateRating(green, red);
 
     // Format short department (e.g. "Electronics", "IT", "CSE")
-    let shortDept = "AEC";
+    let shortDept = "Student";
     if (u.profile?.department) {
       if (u.profile.department.toLowerCase().includes("computer") || u.profile.department.toLowerCase().includes("cse")) {
         shortDept = "CSE";
@@ -66,6 +69,8 @@ export default async function AuthenticatedHomePage() {
         shortDept = "Civil";
       } else if (u.profile.department.toLowerCase().includes("electrical")) {
         shortDept = "Electrical";
+      } else {
+        shortDept = u.profile.department.split(" ")[0];
       }
     }
 
@@ -105,7 +110,8 @@ export default async function AuthenticatedHomePage() {
       username: u.username,
       displayName: u.profile?.displayName || u.username,
       bio: u.profile?.bio || "",
-      department: u.profile?.department || "AEC",
+      college: u.profile?.college || "CampusLoop Member",
+      department: u.profile?.department || "Student",
       academicYear: u.profile?.academicYear || "Student",
       avatarUrl: u.profile?.avatarUrl,
       greenFlags: green,
@@ -192,7 +198,7 @@ export default async function AuthenticatedHomePage() {
       author: {
         isAnonymous: true,
         label: "Anonymous Student",
-        badge: "AEC",
+        badge: "Campus",
       },
       commentsCount: post._count.comments,
       reactionsCount: post._count.reactions,
@@ -206,7 +212,7 @@ export default async function AuthenticatedHomePage() {
   const fullName = currentUser.profile?.displayName || currentUser.username;
   const shortUserDept = currentUser.profile?.department
     ? currentUser.profile.department.includes("Computer") ? "CSE" : currentUser.profile.department.split(" ")[0]
-    : "AEC";
+    : "Student";
   const userYear = currentUser.profile?.academicYear || "Student";
 
   return (
@@ -268,7 +274,7 @@ export default async function AuthenticatedHomePage() {
         <main className="w-[600px] shrink-0 min-w-0">
           {/* Eyebrow Label */}
           <span className="eyebrow text-primary block mb-2">
-            AEC CAMPUS FEED
+            MULTI-CAMPUS FEED
           </span>
 
           {/* Hero Greeting */}
@@ -283,10 +289,30 @@ export default async function AuthenticatedHomePage() {
           <HomeDualFeed initialCards={deckCards} posts={formattedPosts} />
         </main>
 
-        {/* RIGHT COLUMN: 230px (New Campus Buzz CTA + Suggested Students) */}
+        {/* RIGHT COLUMN: 230px (New Campus Buzz CTA + Buggy Blitz + Suggested Students) */}
         <aside className="w-[230px] shrink-0 flex flex-col">
           {/* Primary CTA pill button */}
           <NewBuzzButton />
+
+          {/* Buggy Blitz Arcade Launch Card */}
+          <Link
+            href="/race"
+            className="mt-4 group rounded-2xl border border-border bg-surface-elevated p-4 hover:border-primary transition-all block"
+          >
+            <div className="flex items-center justify-between text-primary mb-1.5">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold uppercase tracking-wider">
+                <Gamepad2 className="w-3.5 h-3.5" />
+                <span>Arcade</span>
+              </span>
+              <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+            </div>
+            <p className="font-display font-bold text-sm text-text">
+              Buggy Blitz Race
+            </p>
+            <p className="text-[11px] text-muted mt-0.5 leading-snug">
+              Race friends live or challenge AI bots solo.
+            </p>
+          </Link>
 
           {/* Suggested Students */}
           <div className="mt-9">
@@ -346,7 +372,7 @@ export default async function AuthenticatedHomePage() {
       <div className="lg:hidden max-w-xl mx-auto px-5 py-6">
         {/* Eyebrow Label */}
         <span className="eyebrow text-primary block mb-1">
-          AEC CAMPUS FEED
+          MULTI-CAMPUS FEED
         </span>
 
         {/* Hero Greeting */}
@@ -380,6 +406,27 @@ export default async function AuthenticatedHomePage() {
             <span>{userSecretLovers} Secret Admirers</span>
           </div>
         </div>
+
+        {/* Mobile Buggy Blitz Quick Launch */}
+        <Link
+          href="/race"
+          className="mb-6 rounded-2xl border border-border bg-surface-elevated p-4 flex items-center justify-between gap-3 hover:border-primary transition-colors"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+              <Gamepad2 className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-display font-bold text-sm text-text">
+                Buggy Blitz · Multiplayer Race
+              </p>
+              <p className="text-xs text-muted truncate">
+                Play solo vs bots or invite campus friends
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="w-4 h-4 text-primary shrink-0" />
+        </Link>
 
         {/* Suggested Students Horizontal Scroll on Mobile */}
         {suggestedStudents.length > 0 && (

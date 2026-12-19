@@ -7,46 +7,48 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) {
-    return NextResponse.json({ user: null });
+    return NextResponse.json(
+      { user: null },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   }
 
-  // Count unread notifications
-  const unreadNotifications = await prisma.notification.count({
-    where: { userId: user.id, isRead: false },
-  });
+  const [unreadNotifications, unreadMessages, pendingRequests] = await Promise.all([
+    prisma.notification.count({
+      where: { userId: user.id, isRead: false },
+    }),
+    prisma.message.count({
+      where: {
+        isRead: false,
+        senderId: { not: user.id },
+        conversation: {
+          OR: [{ userAId: user.id }, { userBId: user.id }],
+        },
+      },
+    }),
+    prisma.connectionRequest.count({
+      where: { receiverId: user.id, status: "PENDING" },
+    }),
+  ]);
 
-  // Count unread messages
-  // Messages in conversations where user is participant and senderId != user.id and isRead == false
-  const unreadMessages = await prisma.message.count({
-    where: {
-      isRead: false,
-      senderId: { not: user.id },
-      conversation: {
-        OR: [{ userAId: user.id }, { userBId: user.id }],
+  return NextResponse.json(
+    {
+      user: {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        status: user.status,
+        collegeMembershipStatus: user.collegeMembershipStatus,
+        createdAt: user.createdAt,
+        profile: user.profile,
+        settings: user.settings,
+      },
+      counts: {
+        unreadNotifications,
+        unreadMessages,
+        pendingRequests,
       },
     },
-  });
-
-  // Count pending connection requests
-  const pendingRequests = await prisma.connectionRequest.count({
-    where: { receiverId: user.id, status: "PENDING" },
-  });
-
-  return NextResponse.json({
-    user: {
-      id: user.id,
-      username: user.username,
-      role: user.role,
-      status: user.status,
-      collegeMembershipStatus: user.collegeMembershipStatus,
-      createdAt: user.createdAt,
-      profile: user.profile,
-      settings: user.settings,
-    },
-    counts: {
-      unreadNotifications,
-      unreadMessages,
-      pendingRequests,
-    },
-  });
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }

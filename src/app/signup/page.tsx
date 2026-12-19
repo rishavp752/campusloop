@@ -14,16 +14,23 @@ import {
 } from "lucide-react";
 
 export default function SignUpPage() {
-  const { refreshUser } = useAuth();
+  const { setUserDirect } = useAuth();
   const [formData, setFormData] = useState({
     username: "",
     password: "",
     confirmPassword: "",
     displayName: "",
+    collegeSelection: siteConfig.college.featuredColleges[0],
+    customCollege: "",
     department: siteConfig.college.departments[0],
     academicYear: siteConfig.college.years[0],
     acceptTerms: false,
   });
+
+  const resolvedCollege =
+    formData.collegeSelection === "__other__"
+      ? formData.customCollege.trim()
+      : formData.collegeSelection;
 
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -32,6 +39,7 @@ export default function SignUpPage() {
   const [createdAccount, setCreatedAccount] = useState<{
     user: any;
     recoveryKey: string;
+    college: string;
   } | null>(null);
 
   const [hasCopied, setHasCopied] = useState(false);
@@ -44,6 +52,11 @@ export default function SignUpPage() {
 
     if (!formData.acceptTerms) {
       setErrorMsg("You must accept the community guidelines and public visibility policy.");
+      return;
+    }
+
+    if (!resolvedCollege) {
+      setErrorMsg("Please select or enter your college or university name.");
       return;
     }
 
@@ -67,6 +80,7 @@ export default function SignUpPage() {
           username: formData.username.trim(),
           password: formData.password,
           displayName: formData.displayName.trim() || formData.username.trim(),
+          college: resolvedCollege,
           department: formData.department,
           academicYear: formData.academicYear,
           acceptTerms: formData.acceptTerms,
@@ -77,10 +91,11 @@ export default function SignUpPage() {
       if (!res.ok) {
         setErrorMsg(data.error || "Failed to create account.");
       } else {
-        await refreshUser();
+        setUserDirect(data.user);
         setCreatedAccount({
           user: data.user,
           recoveryKey: data.recoveryKey,
+          college: resolvedCollege,
         });
       }
     } catch {
@@ -104,7 +119,7 @@ ${siteConfig.name} — ACCOUNT RECOVERY KEY
 =====================================================
 Username: ${createdAccount.user.username}
 User ID:  ${createdAccount.user.id}
-College:  ${siteConfig.college.name}
+College:  ${createdAccount.college}
 
 RECOVERY KEY:
 ${createdAccount.recoveryKey}
@@ -214,16 +229,16 @@ and this recovery key, account restoration is impossible.
 
   // ================= STEP 1: REGISTRATION FORM =================
   return (
-    <div className="max-w-[440px] mx-auto px-4 py-16 md:py-24 flex flex-col gap-8">
+    <div className="max-w-[460px] mx-auto px-6 py-16 md:py-24 flex flex-col gap-8">
       <div>
-        <span className="eyebrow text-muted block mb-2">
-          Asansol Engineering College
-        </span>
-        <h1 className="font-sora font-light text-3xl md:text-4xl text-text tracking-tight">
-          Join the <span className="font-semibold">loop.</span>
+        <p className="text-xs font-medium text-primary mb-2">
+          Open to All Colleges & Universities
+        </p>
+        <h1 className="font-display font-bold text-3xl md:text-4xl text-text tracking-tight">
+          Join CampusLoop
         </h1>
         <p className="text-sm text-muted mt-2 leading-relaxed">
-          Create your AEC student identity. Direct campus signup — no tracking, no spam.
+          Create your student identity from any college or university. Direct signup with zero tracking or personal email required.
         </p>
       </div>
 
@@ -242,7 +257,7 @@ and this recovery key, account restoration is impossible.
               required
               value={formData.username}
               onChange={(e) => setFormData({ ...formData, username: e.target.value })}
-              placeholder="rohit_aec"
+              placeholder="aarav_iit"
               className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] pl-9 pr-4 py-3 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition"
             />
           </div>
@@ -261,9 +276,39 @@ and this recovery key, account restoration is impossible.
             required
             value={formData.displayName}
             onChange={(e) => setFormData({ ...formData, displayName: e.target.value })}
-            placeholder="Rohit Sengupta"
+            placeholder="Aarav Sharma"
             className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-3 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition"
           />
+        </div>
+
+        {/* College / University */}
+        <div>
+          <label className="text-xs font-medium text-muted block mb-1.5">
+            College / University
+          </label>
+          <select
+            value={formData.collegeSelection}
+            onChange={(e) => setFormData({ ...formData, collegeSelection: e.target.value })}
+            className="w-full bg-input-bg border border-input-border text-input-text rounded-[14px] px-3.5 py-3 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition"
+          >
+            {siteConfig.college.featuredColleges.map((col) => (
+              <option key={col} value={col}>
+                {col}
+              </option>
+            ))}
+            <option value="__other__">Other (Enter your college / university)</option>
+          </select>
+
+          {formData.collegeSelection === "__other__" && (
+            <input
+              type="text"
+              required
+              value={formData.customCollege}
+              onChange={(e) => setFormData({ ...formData, customCollege: e.target.value })}
+              placeholder="e.g. Delhi University, Anna University, Amity..."
+              className="mt-2.5 w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-3 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition"
+            />
+          )}
         </div>
 
         {/* Department & Academic Year */}
@@ -365,14 +410,14 @@ and this recovery key, account restoration is impossible.
         <button
           type="submit"
           disabled={isLoading}
-          className="w-full h-12 rounded-full bg-primary text-on-primary font-medium text-sm hover:opacity-95 disabled:opacity-40 transition flex items-center justify-center gap-2 mt-1"
+          className="w-full h-11 rounded-lg bg-primary text-on-primary font-medium text-sm hover:bg-primary-hover disabled:opacity-40 transition flex items-center justify-center gap-2 mt-1"
         >
           <span>{isLoading ? "Creating Account..." : "Create Account"}</span>
           <ArrowRight className="w-4 h-4" />
         </button>
 
         <p className="text-center text-xs text-muted pt-2">
-          Already have an AEC student account?{" "}
+          Already have a CampusLoop account?{" "}
           <Link href="/login" className="text-primary font-medium hover:underline">
             Sign In
           </Link>

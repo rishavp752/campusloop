@@ -8,30 +8,44 @@ export default function AmbientBackground() {
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 overflow-hidden z-0 select-none"
     >
-      {/* Top-right floating primary violet orb */}
+      {/* Subtle architectural hairline grid */}
       <div
-        className="absolute -top-32 -right-32 w-[520px] h-[520px] rounded-full opacity-40 dark:opacity-25 filter blur-[110px] animate-float-1"
+        className="absolute inset-0 opacity-[0.045] dark:opacity-[0.05]"
         style={{
-          background:
-            "radial-gradient(circle, var(--primary) 0%, rgba(139, 92, 246, 0.3) 50%, transparent 75%)",
+          backgroundImage:
+            "linear-gradient(to right, var(--primary) 1px, transparent 1px), linear-gradient(to bottom, var(--primary) 1px, transparent 1px)",
+          backgroundSize: "64px 64px",
+          maskImage:
+            "radial-gradient(ellipse 90% 70% at 50% 0%, #000 35%, transparent 100%)",
+          WebkitMaskImage:
+            "radial-gradient(ellipse 90% 70% at 50% 0%, #000 35%, transparent 100%)",
         }}
       />
 
-      {/* Bottom-left floating coral accent orb */}
+      {/* Top atmospheric cobalt studio wash (richer in Day mode, sleek in Night mode) */}
       <div
-        className="absolute top-1/2 -left-36 w-[440px] h-[440px] rounded-full opacity-25 dark:opacity-15 filter blur-[120px] animate-float-2"
+        className="absolute -top-44 left-1/2 -translate-x-1/2 w-[1000px] h-[460px] rounded-full opacity-[0.16] dark:opacity-[0.14] blur-[110px]"
         style={{
           background:
-            "radial-gradient(circle, var(--coral) 0%, rgba(251, 113, 133, 0.25) 50%, transparent 75%)",
+            "radial-gradient(circle, var(--primary) 0%, transparent 72%)",
         }}
       />
 
-      {/* Subtle bottom-right grounding glow */}
+      {/* Soft left sky wash (Day freshness) */}
       <div
-        className="absolute -bottom-40 right-1/4 w-[600px] h-[450px] rounded-full opacity-25 dark:opacity-15 filter blur-[130px] animate-float-1"
+        className="absolute top-[18%] -left-40 w-[520px] h-[520px] rounded-full opacity-[0.12] dark:opacity-[0.06] blur-[120px]"
         style={{
           background:
-            "radial-gradient(circle, var(--lavender) 0%, rgba(112, 65, 217, 0.15) 60%, transparent 80%)",
+            "radial-gradient(circle, #38BDF8 0%, transparent 70%)",
+        }}
+      />
+
+      {/* Subtle warm coral accent wash on right */}
+      <div
+        className="absolute top-[34%] -right-40 w-[480px] h-[480px] rounded-full opacity-[0.09] dark:opacity-[0.06] blur-[120px]"
+        style={{
+          background:
+            "radial-gradient(circle, var(--coral) 0%, transparent 72%)",
         }}
       />
     </div>

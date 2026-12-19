@@ -71,6 +71,8 @@ export async function GET(req: Request) {
       // Calculate reaction counts by emoji
       const reactionCounts: Record<string, number> = {
         FIRE: 0,
+        LOVE: 0,
+        HAHA: 0,
         LAUGH: 0,
         SKULL: 0,
         HEART: 0,
@@ -81,6 +83,8 @@ export async function GET(req: Request) {
         if (reactionCounts[r.emojiType] !== undefined) {
           reactionCounts[r.emojiType]++;
         }
+        if (r.emojiType === "LAUGH") reactionCounts.HAHA++;
+        else if (r.emojiType === "HEART") reactionCounts.LOVE++;
       }
 
       let pollData = null;
@@ -117,7 +121,7 @@ export async function GET(req: Request) {
         author: {
           isAnonymous: true,
           label: "Anonymous Student",
-          badge: "AEC Student",
+          badge: "Campus Student",
         },
         commentsCount: post._count.comments,
         reactionsCount: post._count.reactions,
@@ -157,7 +161,7 @@ export async function POST(req: Request) {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json(
-        { error: "Only AEC students can publish posts." },
+        { error: "Only signed-in students can publish posts." },
         { status: 401 }
       );
     }

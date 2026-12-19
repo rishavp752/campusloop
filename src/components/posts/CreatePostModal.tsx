@@ -141,7 +141,7 @@ export default function CreatePostModal({
                   New Campus Buzz
                 </h2>
                 <p className="text-xs text-muted">
-                  Anonymous discussion · Visible to AEC campus
+                  Anonymous discussion · Visible across CampusLoop
                 </p>
               </div>
             </div>

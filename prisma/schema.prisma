@@ -14,7 +14,7 @@ model User {
   recoveryKeyHash         String
   role                    String              @default("STUDENT") // STUDENT, ADMIN, MODERATOR
   status                  String              @default("ACTIVE") // ACTIVE, PENDING_APPROVAL, SUSPENDED
-  collegeMembershipStatus String              @default("VERIFIED_AEC")
+  collegeMembershipStatus String              @default("VERIFIED_STUDENT")
   lastAcknowledgedAdmirerMilestone Int        @default(0)
   createdAt               DateTime            @default(now())
   updatedAt               DateTime            @updatedAt
@@ -68,7 +68,7 @@ model UserProfile {
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   displayName    String
   bio            String?
-  college        String   @default("Asansol Engineering College")
+  college        String   @default("CampusLoop Member")
   department     String   @default("Computer Science & Engineering")
   academicYear   String   @default("3rd Year")
   interests      String   @default("[]") // JSON string array

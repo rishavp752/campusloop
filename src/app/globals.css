@@ -3,100 +3,100 @@
 @tailwind utilities;
 
 @layer base {
-  /* DAY (light mode) */
+  /* DAY (Luminous Studio Pearl & Electric Cobalt) */
   :root {
-    --bg: #FFFFFF;
-    --border: #EDE8F5;
-    --text: #211A35;
-    --muted: #777087;
-    --primary: #7041D9;
-    --primary-hover: #5E32C2;
+    --bg: #F4F7FF;
+    --border: #D6DFF5;
+    --text: #0B1026;
+    --muted: #4A5578;
+    --primary: #2541F5;
+    --primary-hover: #1931D4;
     --on-primary: #FFFFFF;
-    --soft: #F0EBFF;
-    --coral: #FB7185;
-    --coral-text: #E11D48;
+    --soft: #E8EEFF;
+    --coral: #F43F5E;
+    --coral-text: #BE123C;
     --green: #059669;
     --surface-elevated: #FFFFFF;
-    --focus-ring: rgba(112, 65, 217, 0.4);
+    --focus-ring: rgba(37, 65, 245, 0.35);
 
     /* Form & Input Tokens - DAY */
-    --input-bg: #F7F4FD;
-    --input-border: #E5DCF2;
-    --input-border-focus: #7041D9;
-    --input-text: #211A35;
-    --input-placeholder: #8C859B;
-    --input-focus-ring: rgba(112, 65, 217, 0.25);
+    --input-bg: #FFFFFF;
+    --input-border: #CFD8F0;
+    --input-border-focus: #2541F5;
+    --input-text: #0B1026;
+    --input-placeholder: #737EA0;
+    --input-focus-ring: rgba(37, 65, 245, 0.18);
 
-    /* RGB values for alpha utility functions (space-separated for CSS Color Module 4 slash syntax) */
-    --soft-rgb: 240 235 255;
-    --bg-rgb: 255 255 255;
+    /* RGB values for alpha utility functions */
+    --soft-rgb: 232 238 255;
+    --bg-rgb: 244 247 255;
     --surface-elevated-rgb: 255 255 255;
-    --primary-rgb: 112 65 217;
-    --coral-rgb: 251 113 133;
+    --primary-rgb: 37 65 245;
+    --coral-rgb: 244 63 94;
     --green-rgb: 5 150 105;
 
-    /* Legacy and utility mappings */
+    /* Semantic mappings */
     --campus-bg: var(--bg);
     --campus-border: var(--border);
     --campus-text: var(--text);
     --campus-muted: var(--muted);
     --campus-primary: var(--primary);
     --campus-primary-deep: var(--primary-hover);
-    --campus-primary-bright: #8B5CF6;
-    --campus-lavender: #C4B5FD;
-    --campus-lavender-soft: #EDE5FF;
+    --campus-primary-bright: #4D66FF;
+    --campus-lavender: #8FA3FF;
+    --campus-lavender-soft: #E3EAFF;
     --campus-coral: var(--coral);
     --campus-flag-green: var(--green);
     --campus-flag-green-bg: rgba(5, 150, 105, 0.10);
     --campus-flag-red: var(--coral);
-    --campus-flag-red-bg: rgba(251, 113, 133, 0.10);
+    --campus-flag-red-bg: rgba(244, 63, 94, 0.10);
     --campus-surface: var(--bg);
     --campus-card: var(--surface-elevated);
     --campus-elevated: var(--soft);
   }
 
-  /* NIGHT (default dark) */
+  /* NIGHT (Deep Obsidian Carbon & Warm Bone) */
   .dark {
-    --bg: #0D0A14;
-    --border: #261F36;
-    --text: #FAF7FF;
-    --muted: #AAA2BB;
-    --primary: #A78BFA;
-    --primary-hover: #BFA5FF;
-    --on-primary: #0D0A14;
-    --soft: #211A30;
-    --coral: #FF4D63;
-    --coral-text: #FF4D63;
-    --green: #3DFFA2;
-    --surface-elevated: #191426;
-    --focus-ring: rgba(167, 139, 250, 0.5);
+    --bg: #08090E;
+    --border: #222534;
+    --text: #F4F5FA;
+    --muted: #9BA0B8;
+    --primary: #6E85FF;
+    --primary-hover: #899CFF;
+    --on-primary: #08090E;
+    --soft: #141724;
+    --coral: #FB7185;
+    --coral-text: #FB7185;
+    --green: #34D399;
+    --surface-elevated: #10121B;
+    --focus-ring: rgba(110, 133, 255, 0.45);
 
     /* Form & Input Tokens - NIGHT */
-    --input-bg: #1B152B;
-    --input-border: #2F2445;
-    --input-border-focus: #A78BFA;
-    --input-text: #FAF7FF;
-    --input-placeholder: #8E85A2;
-    --input-focus-ring: rgba(167, 139, 250, 0.35);
+    --input-bg: #121520;
+    --input-border: #282C3E;
+    --input-border-focus: #6E85FF;
+    --input-text: #F4F5FA;
+    --input-placeholder: #737992;
+    --input-focus-ring: rgba(110, 133, 255, 0.25);
 
-    /* RGB values for alpha utility functions (space-separated for CSS Color Module 4 slash syntax) */
-    --soft-rgb: 33 26 48;
-    --bg-rgb: 13 10 20;
-    --surface-elevated-rgb: 25 20 38;
-    --primary-rgb: 167 139 250;
-    --coral-rgb: 255 77 99;
-    --green-rgb: 61 255 162;
+    /* RGB values for alpha utility functions */
+    --soft-rgb: 20 23 36;
+    --bg-rgb: 8 9 14;
+    --surface-elevated-rgb: 16 18 27;
+    --primary-rgb: 110 133 255;
+    --coral-rgb: 251 113 133;
+    --green-rgb: 52 211 153;
 
-    /* Legacy and utility mappings */
+    /* Semantic mappings */
     --campus-bg: var(--bg);
     --campus-border: var(--border);
     --campus-text: var(--text);
     --campus-muted: var(--muted);
     --campus-primary: var(--primary);
-    --campus-primary-deep: #8B5CF6;
-    --campus-primary-bright: #C4B5FD;
-    --campus-lavender: #D8B4FE;
-    --campus-lavender-soft: #6D4BB8;
+    --campus-primary-deep: #4F68F6;
+    --campus-primary-bright: #98A9FF;
+    --campus-lavender: #B4C1FF;
+    --campus-lavender-soft: #1B2038;
     --campus-coral: var(--coral);
     --campus-flag-green: var(--green);
     --campus-flag-green-bg: rgba(52, 211, 153, 0.12);
@@ -111,16 +111,28 @@
     border-color: var(--border);
   }
 
+  html {
+    scroll-behavior: smooth;
+  }
+
   html,
   body {
     background-color: var(--bg);
     color: var(--text);
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     overflow-x: hidden;
     transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
   }
 
-  /* Universal input defaults - prevents any unstyled white input bug */
+  h1, h2, h3, .font-display, .font-sora {
+    font-family: 'Bricolage Grotesque', 'Outfit', sans-serif;
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  /* Universal input defaults */
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
   textarea,
   select {
@@ -141,7 +153,7 @@
     color: var(--text);
   }
 
-  /* Browser Autofill Fix - prevents Chrome/Safari/Edge from forcing white background + white text */
+  /* Browser Autofill Fix */
   input:-webkit-autofill,
   input:-webkit-autofill:hover,
   input:-webkit-autofill:focus,
@@ -160,12 +172,11 @@
 }
 
 @layer components {
-  /* Standardized high-contrast campus input component */
   .campus-input {
     background-color: var(--input-bg) !important;
     color: var(--input-text) !important;
     border: 1px solid var(--input-border) !important;
-    border-radius: 14px;
+    border-radius: 12px;
     padding: 0.75rem 1rem;
     font-size: 0.875rem;
     line-height: 1.25rem;
@@ -187,13 +198,16 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   body, * {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }
 }
 
-/* Hairline border utility */
+/* Hairline border utilities */
 .hairline-b {
   border-bottom: 1px solid var(--border);
 }
@@ -214,13 +228,12 @@
   border: 1px solid var(--border);
 }
 
-/* Eyebrow typography: Inter 600, 11-12px, uppercase, letter-spacing .14em, muted */
+/* Editorial kicker typography */
 .eyebrow {
-  font-family: 'Inter', sans-serif;
-  font-size: 11.5px;
+  font-family: 'Outfit', sans-serif;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  letter-spacing: 0.05em;
   color: var(--muted);
 }
 
@@ -245,7 +258,7 @@
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--primary);
+  background: var(--muted);
 }
 
 /* Glass Crack Impact Shudder */
@@ -263,62 +276,66 @@
   animation: impact-shudder 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
-/* Ambient Floating Gradient Orbs */
-@keyframes float-orb-1 {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(50px, -40px) scale(1.1); }
-}
-
-@keyframes float-orb-2 {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(-45px, 35px) scale(0.95); }
-}
-
-.animate-float-1 {
-  animation: float-orb-1 20s ease-in-out infinite;
-}
-
-.animate-float-2 {
-  animation: float-orb-2 24s ease-in-out infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .animate-impact-shudder,
-  .animate-float-1,
-  .animate-float-2 {
+  .animate-impact-shudder {
     animation: none !important;
   }
 }
 
-/* Glassmorphism Classes */
+/* Architectural Surface Classes */
 .glass {
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(237, 232, 245, 0.8);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border);
 }
 .dark .glass {
-  background: rgba(25, 20, 38, 0.65);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(17, 17, 21, 0.85);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border);
 }
 
 .glass-strong {
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
-  border: 1px solid rgba(230, 222, 245, 0.9);
+  background: rgba(244, 247, 255, 0.86);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-color: var(--border);
 }
 .dark .glass-strong {
-  background: rgba(20, 16, 30, 0.88);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(8, 9, 14, 0.86);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-color: var(--border);
+}
+
+/* Crisp Studio Depth on Light Mode elevated cards */
+:root:not(.dark) .bg-surface-elevated.hairline,
+:root:not(.dark) .bg-surface-elevated.border {
+  box-shadow: 0 8px 26px -12px rgba(24, 42, 130, 0.11);
 }
 
 .font-display {
-  font-family: 'Space Grotesk', 'Sora', sans-serif;
-  letter-spacing: -0.02em;
+  font-family: 'Bricolage Grotesque', 'Outfit', sans-serif;
+  letter-spacing: -0.025em;
 }
 
+/* Infinite subtle marquee for editorial ticker */
+@keyframes marquee-scroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.animate-marquee {
+  animation: marquee-scroll 34s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation: none !important;
+  }
+}

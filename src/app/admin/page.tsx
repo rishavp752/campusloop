@@ -27,7 +27,7 @@ export default function AdminDashboardPage() {
   // Invites data
   const [invitesList, setInvitesList] = useState<any[]>([]);
   const [newInviteCount, setNewInviteCount] = useState(5);
-  const [newInviteNote, setNewInviteNote] = useState("AEC Batch Distribution");
+  const [newInviteNote, setNewInviteNote] = useState("Multi-Campus Batch Distribution");
   const [generatedCodes, setGeneratedCodes] = useState<string[]>([]);
 
   // Reports data
@@ -136,7 +136,7 @@ export default function AdminDashboardPage() {
       const data = await res.json();
       if (res.ok) {
         setGeneratedCodes(data.codes);
-        setActionSuccess(`Generated ${data.codes.length} new AEC invitation codes!`);
+        setActionSuccess(`Generated ${data.codes.length} new CampusLoop invitation codes!`);
         fetchInvites();
         fetchStats();
       }

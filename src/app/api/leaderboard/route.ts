@@ -7,6 +7,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
+    const college = searchParams.get("college")?.trim() || "";
     const department = searchParams.get("department") || "";
     const academicYear = searchParams.get("year") || "";
     const timeframe = searchParams.get("timeframe") || "overall"; // "overall" | "monthly" | "weekly"
@@ -27,6 +28,7 @@ export async function GET(req: Request) {
         role: "STUDENT",
         profile: {
           isPublic: true,
+          ...(college && { college: { contains: college } }),
           ...(department && { department }),
           ...(academicYear && { academicYear }),
         },
@@ -35,6 +37,7 @@ export async function GET(req: Request) {
         profile: true,
         votesReceived: {
           where: voteDateFilter,
+          select: { type: true },
         },
         _count: {
           select: {
@@ -61,6 +64,7 @@ export async function GET(req: Request) {
           id: u.id,
           username: u.username,
           displayName: u.profile?.displayName || u.username,
+          college: u.profile?.college || "CampusLoop Member",
           department: u.profile?.department,
           academicYear: u.profile?.academicYear,
           avatarUrl: u.profile?.avatarUrl,

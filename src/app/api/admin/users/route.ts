@@ -34,6 +34,7 @@ export async function GET() {
         membershipStatus: u.collegeMembershipStatus,
         createdAt: u.createdAt,
         displayName: u.profile?.displayName,
+        college: u.profile?.college,
         department: u.profile?.department,
         academicYear: u.profile?.academicYear,
         avatarUrl: u.profile?.avatarUrl,
@@ -88,7 +89,7 @@ export async function POST(req: Request) {
       await prisma.$transaction([
         prisma.user.update({
           where: { id: userId },
-          data: { status: "ACTIVE", collegeMembershipStatus: "VERIFIED_AEC" },
+          data: { status: "ACTIVE", collegeMembershipStatus: "VERIFIED_STUDENT" },
         }),
         prisma.moderationAuditLog.create({
           data: {
@@ -96,7 +97,7 @@ export async function POST(req: Request) {
             action: "APPROVE_USER",
             targetType: "USER",
             targetId: userId,
-            reason: reason || "Admin verified AEC student status",
+            reason: reason || "Admin verified student status",
           },
         }),
       ]);
