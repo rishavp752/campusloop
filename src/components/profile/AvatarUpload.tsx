@@ -51,9 +51,8 @@ export default function AvatarUpload({
       return;
     }
 
-    // Validate size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
-      setErrorMessage("Image exceeds 5MB size limit. Please choose a smaller photo.");
+    if (file.size > 2 * 1024 * 1024) {
+      setErrorMessage("Image exceeds 2MB size limit. Please choose a smaller photo.");
       return;
     }
 
@@ -188,7 +187,7 @@ export default function AvatarUpload({
             Profile Photo
           </h3>
           <p className="text-xs text-muted mt-0.5">
-            Accepts JPEG, PNG, or WebP up to 5MB. Rendered across your profile, discussions, and chat.
+            Accepts JPEG, PNG, or WebP up to 2MB. Rendered across your profile, discussions, and chat.
           </p>
         </div>
 

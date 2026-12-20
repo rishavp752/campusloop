@@ -6,35 +6,18 @@ import {
   safeParseJson,
   verifySameOrigin,
 } from "@/lib/security";
-import fs from "fs";
-import path from "path";
-
 export const dynamic = "force-dynamic";
 
 const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
+// Avatars are stored inline in the database because serverless filesystems are read-only.
+const MAX_FILE_SIZE = 2 * 1024 * 1024;
 
-function getUploadsDir(): string {
-  return path.resolve(process.cwd(), "public", "uploads", "avatars");
-}
-
-function safeUnlinkLocalAvatar(avatarUrl: string | null | undefined): void {
-  if (!avatarUrl || !avatarUrl.startsWith("/uploads/avatars/")) return;
-  try {
-    const uploadsDir = getUploadsDir();
-    const filename = avatarUrl.slice("/uploads/avatars/".length);
-    if (!filename || !/^[a-zA-Z0-9._-]+$/.test(filename) || filename.includes("..")) {
-      return;
-    }
-    const resolved = path.resolve(uploadsDir, filename);
-    if (!resolved.startsWith(uploadsDir + path.sep)) return;
-    if (fs.existsSync(resolved)) {
-      fs.unlinkSync(resolved);
-    }
-  } catch (err) {
-    console.warn("Could not delete old avatar file:", err);
-  }
-}
+const MIME_BY_EXTENSION = {
+  jpg: "image/jpeg",
+  png: "image/png",
+  gif: "image/gif",
+  webp: "image/webp",
+} as const;
 
 export async function POST(req: Request) {
   try {
@@ -67,7 +50,7 @@ export async function POST(req: Request) {
 
       if (file.size > MAX_FILE_SIZE) {
         return NextResponse.json(
-          { error: "Image size exceeds the 5MB limit. Please choose a smaller image." },
+          { error: "Image size exceeds the 2MB limit. Please choose a smaller image." },
           { status: 400 }
         );
       }
@@ -97,7 +80,7 @@ export async function POST(req: Request) {
       buffer = Buffer.from(matches[2], "base64");
       if (buffer.length > MAX_FILE_SIZE) {
         return NextResponse.json(
-          { error: "Image size exceeds the 5MB limit." },
+          { error: "Image size exceeds the 2MB limit." },
           { status: 400 }
         );
       }
@@ -114,24 +97,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const uploadsDir = getUploadsDir();
-    if (!fs.existsSync(uploadsDir)) {
-      fs.mkdirSync(uploadsDir, { recursive: true });
-    }
-
-    const previousProfile = await prisma.userProfile.findUnique({
-      where: { userId: user.id },
-      select: { avatarUrl: true },
-    });
-
-    const filename = `avatar-${user.id}-${Date.now()}.${detectedExt}`;
-    const filePath = path.resolve(uploadsDir, filename);
-    if (!filePath.startsWith(uploadsDir + path.sep)) {
-      return NextResponse.json({ error: "Invalid upload path." }, { status: 400 });
-    }
-
-    await fs.promises.writeFile(filePath, buffer);
-    const avatarUrl = `/uploads/avatars/${filename}`;
+    const avatarUrl = `data:${MIME_BY_EXTENSION[detectedExt]};base64,${buffer.toString("base64")}`;
 
     // Update database
     const updatedProfile = await prisma.userProfile.upsert({
@@ -145,11 +111,6 @@ export async function POST(req: Request) {
         avatarUrl,
       },
     });
-
-    // Clean up replaced local avatar file to avoid disk buildup
-    if (previousProfile?.avatarUrl && previousProfile.avatarUrl !== avatarUrl) {
-      safeUnlinkLocalAvatar(previousProfile.avatarUrl);
-    }
 
     return NextResponse.json({
       success: true,
@@ -188,8 +149,6 @@ export async function DELETE(req: Request) {
         message: "Profile photo removed.",
       });
     }
-
-    safeUnlinkLocalAvatar(currentProfile.avatarUrl);
 
     const updatedProfile = await prisma.userProfile.update({
       where: { userId: user.id },

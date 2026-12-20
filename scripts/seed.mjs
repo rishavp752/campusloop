@@ -1,14 +1,12 @@
 import { PrismaClient } from "@prisma/client";
 import crypto from "crypto";
-import path from "path";
 
-const dbUrl =
-  process.env.DATABASE_URL ||
-  `file:${path.join(process.cwd(), "prisma", "dev.db")}`;
+if (!process.env.DATABASE_URL) {
+  console.error("DATABASE_URL is not set. Point it at your Postgres database before seeding.");
+  process.exit(1);
+}
 
-const prisma = new PrismaClient({
-  datasources: { db: { url: dbUrl } },
-});
+const prisma = new PrismaClient();
 
 function hashPassword(password) {
   return new Promise((resolve, reject) => {
