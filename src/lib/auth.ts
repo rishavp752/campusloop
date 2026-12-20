@@ -5,6 +5,39 @@ import { prisma } from "@/lib/db";
 const SESSION_COOKIE_NAME = "campusloop_session";
 const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
 
+// In-memory throttle so lastSeenAt writes at most once every 60 seconds per user
+const globalPresence = globalThis as unknown as {
+  lastSeenThrottle?: Map<string, number>;
+};
+const lastSeenThrottle =
+  globalPresence.lastSeenThrottle ?? (globalPresence.lastSeenThrottle = new Map());
+
+export function touchUserPresence(userId: string): void {
+  const now = Date.now();
+  const prev = lastSeenThrottle.get(userId) || 0;
+  if (now - prev < 60_000) return;
+  lastSeenThrottle.set(userId, now);
+
+  // Trim map if it ever grows large
+  if (lastSeenThrottle.size > 5000) {
+    const cutoff = now - 10 * 60_000;
+    lastSeenThrottle.forEach((ts, id) => {
+      if (ts < cutoff) lastSeenThrottle.delete(id);
+    });
+  }
+
+  void prisma.user
+    .update({
+      where: { id: userId },
+      data: { lastSeenAt: new Date(now) },
+    })
+    .catch(() => {});
+}
+
+// Precomputed dummy scrypt hash used when username doesn't exist (prevents timing enumeration)
+const DUMMY_SCRYPT_HASH =
+  "0123456789abcdef0123456789abcdef:" + "0".repeat(128);
+
 // Password hashing using Node.js crypto.scrypt
 export async function hashPassword(password: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -25,6 +58,7 @@ export async function verifyPassword(password: string, combinedHash: string): Pr
       if (err) return resolve(false);
       try {
         const keyBuffer = Buffer.from(key, "hex");
+        if (keyBuffer.length !== derivedKey.length) return resolve(false);
         const match = crypto.timingSafeEqual(keyBuffer, derivedKey);
         resolve(match);
       } catch {
@@ -32,6 +66,10 @@ export async function verifyPassword(password: string, combinedHash: string): Pr
       }
     });
   });
+}
+
+export async function dummyPasswordVerify(password: string): Promise<void> {
+  await verifyPassword(password, DUMMY_SCRYPT_HASH);
 }
 
 // Generates a human-friendly, cryptographically secure recovery key: LOOP-XXXX-XXXX-XXXX-XXXX
@@ -94,13 +132,20 @@ export async function createSession(userId: string): Promise<string> {
   const hashedToken = hashToken(rawToken);
   const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
 
-  await prisma.session.create({
-    data: {
-      userId,
-      sessionToken: hashedToken,
-      expiresAt,
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.session.create({
+      data: {
+        userId,
+        sessionToken: hashedToken,
+        expiresAt,
+      },
+    });
+    await tx.user.update({
+      where: { id: userId },
+      data: { lastSeenAt: new Date() },
+    });
   });
+  lastSeenThrottle.set(userId, Date.now());
 
   const https = isHttpsRequest();
   const cookieStore = cookies();
@@ -110,6 +155,7 @@ export async function createSession(userId: string): Promise<string> {
     sameSite: https ? "none" : "lax",
     path: "/",
     maxAge: SESSION_MAX_AGE_SECONDS,
+    ...(https ? { partitioned: true } : {}),
   });
 
   return rawToken;
@@ -146,6 +192,7 @@ export async function getCurrentUser() {
       return null;
     }
 
+    touchUserPresence(session.user.id);
     return session.user;
   } catch (error) {
     console.error("Auth getCurrentUser error:", error);
@@ -171,6 +218,7 @@ export async function destroySession(): Promise<void> {
       sameSite: https ? "none" : "lax",
       path: "/",
       maxAge: 0,
+      ...(https ? { partitioned: true } : {}),
     });
   } catch (error) {
     console.error("Auth destroySession error:", error);

@@ -13,6 +13,7 @@ import {
   MessageSquare,
   Shield,
   Trophy,
+  AlertCircle,
 } from "lucide-react";
 
 interface NotificationItem {
@@ -26,35 +27,66 @@ interface NotificationItem {
 }
 
 export default function NotificationsPage() {
-  const { refreshUser } = useAuth();
+  const { user, isLoading: isAuthLoading, refreshUser } = useAuth();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [requiresAuth, setRequiresAuth] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isMarkingAll, setIsMarkingAll] = useState(false);
 
   const fetchNotifications = async () => {
+    setErrorMsg(null);
     try {
       const res = await fetch("/api/notifications");
+      if (res.status === 401) {
+        setRequiresAuth(true);
+        return;
+      }
       if (res.ok) {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        setRequiresAuth(false);
         setNotifications(data.notifications || []);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setErrorMsg(err.error || "Could not load alerts.");
       }
     } catch (e) {
       console.error("Notifications fetch error:", e);
+      setErrorMsg("Network error loading alerts.");
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchNotifications();
-  }, []);
+    if (!isAuthLoading) {
+      if (!user) {
+        setRequiresAuth(true);
+        setIsLoading(false);
+      } else {
+        fetchNotifications();
+      }
+    }
+  }, [user, isAuthLoading]);
 
   const handleMarkAllRead = async () => {
+    if (isMarkingAll) return;
+    setErrorMsg(null);
+    setIsMarkingAll(true);
     try {
-      await fetch("/api/notifications", { method: "PUT" });
-      setNotifications(notifications.map((n) => ({ ...n, isRead: true })));
-      refreshUser();
+      const res = await fetch("/api/notifications", { method: "PUT" });
+      if (res.ok) {
+        setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+        await refreshUser();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setErrorMsg(err.error || "Failed to mark alerts as read.");
+      }
     } catch (e) {
       console.error("Mark read error:", e);
+      setErrorMsg("Network error. Please try again.");
+    } finally {
+      setIsMarkingAll(false);
     }
   };
 
@@ -120,16 +152,24 @@ export default function NotificationsPage() {
         {notifications.some((n) => !n.isRead) && (
           <button
             type="button"
+            disabled={isMarkingAll}
             onClick={handleMarkAllRead}
-            className="text-xs font-medium text-primary hover:underline transition-colors"
+            className="text-xs font-medium text-primary hover:underline disabled:opacity-50 transition-colors"
           >
-            Mark all read
+            {isMarkingAll ? "Updating..." : "Mark all read"}
           </button>
         )}
       </div>
 
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-coral/10 border border-coral/30 text-coral text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
       {/* Notifications list */}
-      {isLoading ? (
+      {isLoading || isAuthLoading ? (
         <div className="space-y-4">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="hairline-b pb-4 flex items-center gap-3 animate-pulse">
@@ -140,6 +180,17 @@ export default function NotificationsPage() {
               </div>
             </div>
           ))}
+        </div>
+      ) : requiresAuth ? (
+        <div className="py-16 text-center space-y-4">
+          <h2 className="font-display font-bold text-xl text-text">Sign in to view alerts</h2>
+          <p className="text-sm text-muted">Keep up with flags, crushes, and connection requests.</p>
+          <Link
+            href="/login"
+            className="inline-flex items-center justify-center px-6 py-2.5 rounded-full bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover transition-colors"
+          >
+            Sign In
+          </Link>
         </div>
       ) : notifications.length === 0 ? (
         <div className="py-20 text-center text-muted">

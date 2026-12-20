@@ -6,10 +6,32 @@ import {
   hashRecoveryKey,
   createSession,
 } from "@/lib/auth";
+import { safeParseJson, safeTrim, verifySameOrigin } from "@/lib/security";
+import { getClientIp, checkFixedWindowLimit } from "@/lib/rateLimit";
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+    }
+
+    const ip = getClientIp(req);
+    const signupLimit = await checkFixedWindowLimit(`signup-ip:${ip}`, {
+      maxRequests: 8,
+      windowMs: 60 * 60 * 1000,
+    });
+    if (!signupLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many accounts created from this device recently. Please try again later." },
+        { status: 429, headers: { "Retry-After": String(signupLimit.retryAfterSec) } }
+      );
+    }
+
+    const body = await safeParseJson(req);
+    if (!body) {
+      return NextResponse.json({ error: "Invalid JSON request body." }, { status: 400 });
+    }
+
     const {
       username,
       password,
@@ -21,7 +43,7 @@ export async function POST(req: Request) {
     } = body;
 
     // Validate acceptance of public visibility & guidelines
-    if (!acceptTerms) {
+    if (acceptTerms !== true) {
       return NextResponse.json(
         { error: "You must accept the community guidelines and public visibility notice." },
         { status: 400 }
@@ -48,6 +70,12 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
+    if (password.length > 128) {
+      return NextResponse.json(
+        { error: "Password cannot exceed 128 characters." },
+        { status: 400 }
+      );
+    }
 
     // Check if username is already taken
     const existingUser = await prisma.user.findUnique({
@@ -65,14 +93,11 @@ export async function POST(req: Request) {
     const rawRecoveryKey = generateRecoveryKey();
     const recoveryKeyHash = hashRecoveryKey(rawRecoveryKey);
 
-    // Profile details
-    const finalDisplayName = displayName?.trim() || cleanUsername;
-    const finalCollege =
-      typeof college === "string" && college.trim()
-        ? college.trim().slice(0, 100)
-        : "Independent Campus";
-    const finalDept = department?.trim() || "Computer Science & Engineering";
-    const finalYear = academicYear?.trim() || "1st Year";
+    // Profile details (strictly typed & capped)
+    const finalDisplayName = safeTrim(displayName, 60) || cleanUsername;
+    const finalCollege = safeTrim(college, 100) || "Independent Campus";
+    const finalDept = safeTrim(department, 80) || "Computer Science & Engineering";
+    const finalYear = safeTrim(academicYear, 40) || "1st Year";
 
     // Transaction to create User, Profile, Settings
     const newUser = await prisma.$transaction(async (tx) => {
@@ -150,7 +175,13 @@ export async function POST(req: Request) {
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === "P2002") {
+      return NextResponse.json(
+        { error: "Username is already taken. Please choose another." },
+        { status: 409 }
+      );
+    }
     console.error("Signup error:", error);
     return NextResponse.json(
       { error: "An unexpected error occurred while creating your account." },

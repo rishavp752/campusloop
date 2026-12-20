@@ -309,6 +309,7 @@ export default function BuggyBlitzGame({
     initialRoomCode ? initialRoomCode.toUpperCase() : ""
   );
   const [roomError, setRoomError] = useState<string | null>(null);
+  const [isConnectingRoom, setIsConnectingRoom] = useState(false);
   const [copiedType, setCopiedType] = useState<"code" | "link" | null>(null);
   const [isMultiplayerMode, setIsMultiplayerMode] = useState(false);
 
@@ -412,11 +413,16 @@ export default function BuggyBlitzGame({
       const raw = localStorage.getItem(RECORDS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        setRecords({
-          wins: Number(parsed.wins) || 0,
-          races: Number(parsed.races) || 0,
-          bestLaps: parsed.bestLaps || {},
-        });
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          setRecords({
+            wins: Number.isFinite(Number(parsed.wins)) ? Number(parsed.wins) : 0,
+            races: Number.isFinite(Number(parsed.races)) ? Number(parsed.races) : 0,
+            bestLaps:
+              parsed.bestLaps && typeof parsed.bestLaps === "object" && !Array.isArray(parsed.bestLaps)
+                ? parsed.bestLaps
+                : {},
+          });
+        }
       }
     } catch {}
   }, []);
@@ -627,6 +633,12 @@ export default function BuggyBlitzGame({
 
       ws.onclose = () => {
         setWsConnected(false);
+        if (
+          isMultiplayerRef.current &&
+          (phaseRef.current === "LOBBY" || phaseRef.current === "COUNTDOWN" || phaseRef.current === "PLAYING")
+        ) {
+          setRoomError("Connection lost. You can finish locally or return to menu to rejoin.");
+        }
       };
 
       ws.onmessage = (event) => {
@@ -877,6 +889,8 @@ export default function BuggyBlitzGame({
   }, [playerName, selectedBuggyId, selectedTrackId]);
 
   const handleCreateRoom = async () => {
+    if (isConnectingRoom) return;
+    setIsConnectingRoom(true);
     setRoomError(null);
     try {
       const ws = await ensureWebSocket();
@@ -891,16 +905,20 @@ export default function BuggyBlitzGame({
       );
     } catch {
       setRoomError("Unable to open multiplayer connection.");
+    } finally {
+      setIsConnectingRoom(false);
     }
   };
 
   const handleJoinRoom = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (isConnectingRoom) return;
     const clean = joinCodeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (clean.length < 4) {
       setRoomError("Enter a valid 6-character room code.");
       return;
     }
+    setIsConnectingRoom(true);
     setRoomError(null);
     try {
       const ws = await ensureWebSocket();
@@ -914,6 +932,8 @@ export default function BuggyBlitzGame({
       );
     } catch {
       setRoomError("Unable to connect to room.");
+    } finally {
+      setIsConnectingRoom(false);
     }
   };
 
@@ -1023,11 +1043,27 @@ export default function BuggyBlitzGame({
       else if (k === "shift") keysRef.current.drift = false;
     };
 
+    const clearAllKeys = () => {
+      keysRef.current.up = false;
+      keysRef.current.down = false;
+      keysRef.current.left = false;
+      keysRef.current.right = false;
+      keysRef.current.drift = false;
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) clearAllKeys();
+    };
+
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", clearAllKeys);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", clearAllKeys);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [activatePowerUp, resetLocalToTrack]);
 
@@ -2120,11 +2156,12 @@ export default function BuggyBlitzGame({
 
                 <button
                   type="button"
+                  disabled={isConnectingRoom}
                   onClick={handleCreateRoom}
-                  className="w-full py-3 px-5 rounded-xl bg-coral text-white font-display font-semibold text-sm hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
+                  className="w-full py-3 px-5 rounded-xl bg-coral text-white font-display font-semibold text-sm hover:opacity-90 disabled:opacity-50 transition-opacity flex items-center justify-center gap-2"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Create Friends Room</span>
+                  <span>{isConnectingRoom ? "Connecting..." : "Create Friends Room"}</span>
                 </button>
 
                 <form onSubmit={handleJoinRoom} className="flex gap-2 pt-1">
@@ -2138,9 +2175,10 @@ export default function BuggyBlitzGame({
                   />
                   <button
                     type="submit"
-                    className="px-4 py-2.5 rounded-xl border border-border bg-soft text-sm font-semibold text-text hover:border-primary hover:text-primary transition-colors whitespace-nowrap"
+                    disabled={isConnectingRoom}
+                    className="px-4 py-2.5 rounded-xl border border-border bg-soft text-sm font-semibold text-text hover:border-primary hover:text-primary disabled:opacity-50 transition-colors whitespace-nowrap"
                   >
-                    Join Room
+                    {isConnectingRoom ? "Joining..." : "Join Room"}
                   </button>
                 </form>
 
@@ -2620,37 +2658,67 @@ export default function BuggyBlitzGame({
               </div>
             )}
 
+            {/* Disconnect warning banner during race */}
+            {roomError && isMultiplayerMode && (
+              <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-xl bg-coral/90 text-white text-xs font-medium shadow-lg pointer-events-none">
+                {roomError}
+              </div>
+            )}
+
             {/* Mobile / Touch Controls */}
-            <div className="lg:hidden absolute bottom-3 inset-x-3 flex items-end justify-between pointer-events-none">
+            <div className="lg:hidden absolute bottom-3 inset-x-3 flex items-end justify-between pointer-events-none select-none touch-none">
               <div className="flex gap-2 pointer-events-auto">
                 <button
                   type="button"
                   {...bindTouchKey("left")}
-                  className="w-14 h-14 rounded-2xl bg-slate-950/80 border border-white/25 text-white font-display font-bold text-xl active:bg-primary"
+                  aria-label="Steer left"
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-slate-950/80 border border-white/25 text-white font-display font-bold text-xl active:bg-primary touch-none"
                 >
                   ◀
                 </button>
                 <button
                   type="button"
                   {...bindTouchKey("right")}
-                  className="w-14 h-14 rounded-2xl bg-slate-950/80 border border-white/25 text-white font-display font-bold text-xl active:bg-primary"
+                  aria-label="Steer right"
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-slate-950/80 border border-white/25 text-white font-display font-bold text-xl active:bg-primary touch-none"
                 >
                   ▶
+                </button>
+                <button
+                  type="button"
+                  {...bindTouchKey("down")}
+                  aria-label="Brake or reverse"
+                  className="px-3 h-12 sm:h-14 rounded-2xl bg-slate-950/80 border border-white/25 text-white font-display font-bold text-xs uppercase active:bg-coral touch-none"
+                >
+                  Brake
                 </button>
               </div>
 
               <div className="flex gap-2 pointer-events-auto">
+                {hudState.powerUp && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      activatePowerUp();
+                    }}
+                    aria-label="Use item"
+                    className="px-3 h-12 sm:h-14 rounded-2xl bg-coral text-white font-display font-bold text-xs uppercase active:scale-95 touch-none"
+                  >
+                    Item
+                  </button>
+                )}
                 <button
                   type="button"
                   {...bindTouchKey("drift")}
-                  className="px-3.5 h-14 rounded-2xl bg-yellow-400/95 text-slate-950 font-display font-bold text-xs uppercase active:scale-95"
+                  className="px-3 h-12 sm:h-14 rounded-2xl bg-yellow-400/95 text-slate-950 font-display font-bold text-xs uppercase active:scale-95 touch-none"
                 >
                   Drift
                 </button>
                 <button
                   type="button"
                   {...bindTouchKey("up")}
-                  className="px-5 h-14 rounded-2xl bg-primary text-white font-display font-bold text-sm uppercase active:scale-95"
+                  className="px-4 h-12 sm:h-14 rounded-2xl bg-primary text-white font-display font-bold text-sm uppercase active:scale-95 touch-none"
                 >
                   Gas
                 </button>

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { verifySameOrigin } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
@@ -24,8 +25,12 @@ export async function GET() {
   }
 }
 
-export async function PUT() {
+export async function PUT(req: Request) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+    }
+
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: "Unauthorized." }, { status: 401 });

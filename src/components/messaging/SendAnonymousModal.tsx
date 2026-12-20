@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Shield, Send, X, AlertCircle, CheckCircle2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -35,12 +35,30 @@ export default function SendAnonymousModal({
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [sentSuccess, setSentSuccess] = useState(false);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   if (!isOpen) return null;
 
+  const handleSafeClose = () => {
+    if (isLoading) return;
+    if (redirectTimerRef.current) {
+      clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = null;
+    }
+    onClose();
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!message.trim()) return;
+    if (!message.trim() || isLoading) return;
 
     setIsLoading(true);
     setErrorMsg(null);
@@ -56,14 +74,14 @@ export default function SendAnonymousModal({
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setErrorMsg(data.error || "Failed to send anonymous message");
+        setErrorMsg(data?.error || "Failed to send anonymous message");
       } else {
         setSentSuccess(true);
-        setTimeout(() => {
+        redirectTimerRef.current = setTimeout(() => {
           onClose();
-          router.push(`/messages?tab=anonymous&id=${data.conversationId}`);
+          router.push(`/messages?tab=anonymous&id=${data?.conversationId || ""}`);
         }, 1200);
       }
     } catch {
@@ -81,7 +99,7 @@ export default function SendAnonymousModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
+          onClick={handleSafeClose}
           className="fixed inset-0 bg-bg/80 backdrop-blur-md"
         />
 
@@ -96,9 +114,10 @@ export default function SendAnonymousModal({
           {/* Close button */}
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleSafeClose}
+            disabled={isLoading}
             aria-label="Close dialog"
-            className="absolute top-4 right-4 p-2 text-muted hover:text-text rounded-full transition-colors"
+            className="absolute top-4 right-4 p-2 text-muted hover:text-text rounded-full transition-colors disabled:opacity-50"
           >
             <X className="w-5 h-5 stroke-[2]" />
           </button>
@@ -193,8 +212,9 @@ export default function SendAnonymousModal({
               <div className="pt-2 flex items-center justify-end gap-3">
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 text-sm font-medium text-muted hover:text-text transition-colors"
+                  onClick={handleSafeClose}
+                  disabled={isLoading}
+                  className="px-4 py-2 text-sm font-medium text-muted hover:text-text transition-colors disabled:opacity-50"
                 >
                   Cancel
                 </button>

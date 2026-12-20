@@ -47,12 +47,30 @@ interface RaceRoom {
   startedAt: number | null;
   countdownTimer: ReturnType<typeof setInterval> | null;
   createdAt: number;
+  lastActivityAt: number;
 }
 
 const VALID_TRACKS: TrackId[] = ["palm-bay", "volcano-drift", "neon-pier"];
 const VALID_BUGGIES: BuggyId[] = ["sunburst", "cobalt", "coral", "emerald"];
+const VALID_ATTACK_EVENTS = ["OIL", "BOMB", "ZAP"];
+const MAX_ROOMS = 200;
 const rooms = new Map<string, RaceRoom>();
-const clientMeta = new Map<WebSocket, { clientId: string; roomCode: string | null }>();
+const clientMeta = new Map<
+  WebSocket,
+  {
+    clientId: string;
+    roomCode: string | null;
+    lastUpdateAt: number;
+    lastAttackAt: number;
+    lastRoomCreateAt: number;
+  }
+>();
+
+function clampFinite(raw: unknown, min: number, max: number, fallback = 0): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
 
 function makeId(len = 8): string {
   const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -227,8 +245,14 @@ function startCountdown(room: RaceRoom) {
 setInterval(() => {
   const now = Date.now();
   rooms.forEach((room, code) => {
-    if (room.players.size === 0 && now - room.createdAt > 120_000) {
+    const emptyTooLong = room.players.size === 0 && now - room.createdAt > 120_000;
+    const idleTooLong = now - room.lastActivityAt > 30 * 60_000;
+    if (emptyTooLong || idleTooLong) {
       if (room.countdownTimer) clearInterval(room.countdownTimer);
+      room.sockets.forEach((sock) => {
+        const meta = clientMeta.get(sock);
+        if (meta) meta.roomCode = null;
+      });
       rooms.delete(code);
     }
   });
@@ -242,26 +266,57 @@ app.prepare().then(() => {
     handle(req, res);
   });
 
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
 
   wss.on("connection", (ws: WebSocket) => {
     const clientId = makeId(10);
-    clientMeta.set(ws, { clientId, roomCode: null });
+    clientMeta.set(ws, {
+      clientId,
+      roomCode: null,
+      lastUpdateAt: 0,
+      lastAttackAt: 0,
+      lastRoomCreateAt: 0,
+    });
     sendJson(ws, { type: "session:welcome", clientId });
 
+    ws.on("error", () => {
+      leaveCurrentRoom(ws);
+      clientMeta.delete(ws);
+    });
+
     ws.on("message", (raw) => {
-      let msg: Record<string, unknown>;
+      let parsed: unknown;
       try {
-        msg = JSON.parse(String(raw));
+        parsed = JSON.parse(String(raw));
       } catch {
         return;
       }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return;
+      }
+      const msg = parsed as Record<string, unknown>;
 
       const meta = clientMeta.get(ws);
       if (!meta) return;
+      const now = Date.now();
       const type = String(msg.type || "");
 
       if (type === "room:create") {
+        if (now - meta.lastRoomCreateAt < 1000) {
+          sendJson(ws, {
+            type: "room:error",
+            error: "Please wait a moment before creating another room.",
+          });
+          return;
+        }
+        if (rooms.size >= MAX_ROOMS) {
+          sendJson(ws, {
+            type: "room:error",
+            error: "Race servers are currently full. Please try again shortly.",
+          });
+          return;
+        }
+        meta.lastRoomCreateAt = now;
         leaveCurrentRoom(ws);
         const code = makeRoomCode();
         const player: PlayerState = {
@@ -298,7 +353,8 @@ app.prepare().then(() => {
           finishOrder: [],
           startedAt: null,
           countdownTimer: null,
-          createdAt: Date.now(),
+          createdAt: now,
+          lastActivityAt: now,
         };
 
         rooms.set(code, room);
@@ -439,17 +495,22 @@ app.prepare().then(() => {
         return;
       }
 
+      room.lastActivityAt = now;
+
       if (type === "race:update" && room.status === "RACING") {
-        player.x = Number(msg.x) || 0;
-        player.y = Number(msg.y) || 0;
-        player.angle = Number(msg.angle) || 0;
-        player.speed = Number(msg.speed) || 0;
-        player.lap = Math.max(1, Number(msg.lap) || 1);
-        player.progress = Number(msg.progress) || 0;
+        if (now - meta.lastUpdateAt < 30) return;
+        meta.lastUpdateAt = now;
+
+        player.x = clampFinite(msg.x, -5000, 5000, player.x);
+        player.y = clampFinite(msg.y, -5000, 5000, player.y);
+        player.angle = clampFinite(msg.angle, -Math.PI * 100, Math.PI * 100, player.angle);
+        player.speed = clampFinite(msg.speed, -500, 1200, 0);
+        player.lap = Math.floor(clampFinite(msg.lap, 1, 10, player.lap));
+        player.progress = clampFinite(msg.progress, 0, 100000, player.progress);
         player.drift = Boolean(msg.drift);
         player.boost = Boolean(msg.boost);
         player.shield = Boolean(msg.shield);
-        player.spinTimer = Number(msg.spinTimer) || 0;
+        player.spinTimer = clampFinite(msg.spinTimer, 0, 10, 0);
 
         broadcastRoom(
           room,
@@ -475,16 +536,21 @@ app.prepare().then(() => {
       }
 
       if (type === "race:attack" && room.status === "RACING") {
+        if (now - meta.lastAttackAt < 600) return;
+        const eventType = String(msg.eventType || "").toUpperCase();
+        if (!VALID_ATTACK_EVENTS.includes(eventType)) return;
+        meta.lastAttackAt = now;
+
         broadcastRoom(
           room,
           {
             type: "race:event",
             senderId: player.id,
             senderName: player.name,
-            eventType: String(msg.eventType || ""),
-            x: Number(msg.x) || 0,
-            y: Number(msg.y) || 0,
-            angle: Number(msg.angle) || 0,
+            eventType,
+            x: clampFinite(msg.x, -5000, 5000, 0),
+            y: clampFinite(msg.y, -5000, 5000, 0),
+            angle: clampFinite(msg.angle, -Math.PI * 100, Math.PI * 100, 0),
           },
           player.id
         );

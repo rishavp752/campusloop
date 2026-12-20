@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { safeParseJson, verifySameOrigin } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
@@ -97,15 +98,20 @@ export async function GET() {
 
 export async function DELETE(req: Request) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+    }
+
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
     }
 
-    const { peerId } = await req.json();
-    if (!peerId) {
+    const body = await safeParseJson<{ peerId?: unknown }>(req);
+    if (!body || typeof body.peerId !== "string" || !body.peerId.trim()) {
       return NextResponse.json({ error: "Peer ID required." }, { status: 400 });
     }
+    const peerId = body.peerId.trim();
 
     const userAId = currentUser.id < peerId ? currentUser.id : peerId;
     const userBId = currentUser.id < peerId ? peerId : currentUser.id;

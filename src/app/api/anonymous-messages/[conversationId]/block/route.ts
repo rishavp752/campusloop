@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { verifySameOrigin } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
@@ -9,12 +10,19 @@ export async function POST(
   { params }: { params: { conversationId: string } }
 ) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
+    }
+
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const { conversationId } = params;
+    if (!conversationId || typeof conversationId !== "string") {
+      return NextResponse.json({ error: "Invalid conversation ID" }, { status: 400 });
+    }
 
     const convo = await prisma.anonymousConversation.findUnique({
       where: { id: conversationId },

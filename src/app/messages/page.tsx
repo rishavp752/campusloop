@@ -19,6 +19,7 @@ import {
   Unlock,
   AlertCircle,
   Ban,
+  Users,
 } from "lucide-react";
 import Link from "next/link";
 import { motion } from "framer-motion";
@@ -89,7 +90,7 @@ interface AnonMessageItem {
 }
 
 function MessagesContent() {
-  const { user, refreshUser } = useAuth();
+  const { user, isLoading: authLoading, counts, refreshUser } = useAuth();
   const searchParams = useSearchParams();
   const initialTab = (searchParams.get("tab") as "conversations" | "anonymous" | "requests") || "conversations";
   const initialConvoId = searchParams.get("id");
@@ -104,6 +105,7 @@ function MessagesContent() {
   const [activeConversation, setActiveConversation] = useState<{
     peer: ConversationItem["peer"];
     messages: MessageItem[];
+    isBlocked?: boolean;
   } | null>(null);
   const [newMessage, setNewMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -123,6 +125,12 @@ function MessagesContent() {
 
   // Requests state
   const [pendingRequests, setPendingRequests] = useState<any[]>([]);
+  const [respondingReqId, setRespondingReqId] = useState<string | null>(null);
+
+  // Inline error & confirmation state (replaces native confirm())
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmBlockTarget, setConfirmBlockTarget] = useState<"anon" | "connected" | null>(null);
+  const [isBlocking, setIsBlocking] = useState(false);
 
   // Realistic Glass Crack Animation State
   const [crackActive, setCrackActive] = useState(false);
@@ -133,8 +141,14 @@ function MessagesContent() {
   const [isLoadingList, setIsLoadingList] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const anonMessagesEndRef = useRef<HTMLDivElement>(null);
+  const lastConvoScrollRef = useRef<{ id: string | null; count: number }>({ id: null, count: 0 });
+  const lastAnonScrollRef = useRef<{ id: string | null; count: number }>({ id: null, count: 0 });
 
   const fetchListData = async () => {
+    if (!user) {
+      setIsLoadingList(false);
+      return;
+    }
     try {
       const [convosRes, anonRes, reqRes] = await Promise.all([
         fetch("/api/messages"),
@@ -143,15 +157,15 @@ function MessagesContent() {
       ]);
 
       if (convosRes.ok) {
-        const d = await convosRes.json();
+        const d = await convosRes.json().catch(() => ({}));
         setConversations(d.conversations || []);
       }
       if (anonRes.ok) {
-        const d = await anonRes.json();
+        const d = await anonRes.json().catch(() => ({}));
         setAnonConversations(d.conversations || []);
       }
       if (reqRes.ok) {
-        const d = await reqRes.json();
+        const d = await reqRes.json().catch(() => ({}));
         setPendingRequests(d.pendingRequests || []);
       }
     } catch (e) {
@@ -161,74 +175,136 @@ function MessagesContent() {
     }
   };
 
+  // Sync tab & active thread when URL search params change
   useEffect(() => {
-    fetchListData();
-  }, []);
+    const t = searchParams.get("tab");
+    const nextTab: "conversations" | "anonymous" | "requests" =
+      t === "anonymous" || t === "requests" ? t : "conversations";
+    const id = searchParams.get("id");
+    setTab(nextTab);
+    if (nextTab === "anonymous") {
+      setActiveAnonId(id);
+      setActiveConversationId(null);
+    } else if (nextTab === "conversations") {
+      setActiveConversationId(id);
+      setActiveAnonId(null);
+    } else {
+      setActiveConversationId(null);
+      setActiveAnonId(null);
+    }
+    setConfirmBlockTarget(null);
+    setErrorMsg(null);
+  }, [searchParams]);
 
-  // Poll for updates every 5s
   useEffect(() => {
-    const interval = setInterval(fetchListData, 5000);
+    if (authLoading) return;
+    if (!user) {
+      setIsLoadingList(false);
+      return;
+    }
+    fetchListData();
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      fetchListData();
+    }, 5000);
     return () => clearInterval(interval);
-  }, []);
+  }, [user, authLoading]);
 
   // Load connected chat
   useEffect(() => {
-    if (!activeConversationId) {
+    setConfirmBlockTarget(null);
+    setErrorMsg(null);
+    if (!activeConversationId || !user) {
       setActiveConversation(null);
+      lastConvoScrollRef.current = { id: null, count: 0 };
       return;
     }
 
-    const loadThread = async () => {
+    let cancelled = false;
+    const loadThread = async (isPoll = false) => {
+      if (isPoll && typeof document !== "undefined" && document.hidden) return;
       try {
         const res = await fetch(`/api/messages/${activeConversationId}`);
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (cancelled) return;
         if (res.ok) {
           setActiveConversation(data);
-          setTimeout(() => {
-            messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-          }, 100);
+          const count = Array.isArray(data.messages) ? data.messages.length : 0;
+          const prev = lastConvoScrollRef.current;
+          if (prev.id !== activeConversationId || count > prev.count) {
+            lastConvoScrollRef.current = { id: activeConversationId, count };
+            setTimeout(() => {
+              messagesEndRef.current?.scrollIntoView({ behavior: prev.id === activeConversationId ? "smooth" : "auto" });
+            }, 80);
+          }
+        } else if (!isPoll) {
+          setErrorMsg(data.error || "Failed to load conversation.");
         }
       } catch (e) {
+        if (cancelled) return;
         console.error("Load thread error:", e);
+        if (!isPoll) setErrorMsg("Network error loading conversation.");
       }
     };
 
-    loadThread();
-    const interval = setInterval(loadThread, 4000);
-    return () => clearInterval(interval);
-  }, [activeConversationId]);
+    loadThread(false);
+    const interval = setInterval(() => loadThread(true), 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [activeConversationId, user]);
 
   // Load anonymous chat
   useEffect(() => {
-    if (!activeAnonId) {
+    setConfirmBlockTarget(null);
+    setErrorMsg(null);
+    if (!activeAnonId || !user) {
       setActiveAnonDetail(null);
+      lastAnonScrollRef.current = { id: null, count: 0 };
       return;
     }
 
-    const loadAnonThread = async () => {
+    let cancelled = false;
+    const loadAnonThread = async (isPoll = false) => {
+      if (isPoll && typeof document !== "undefined" && document.hidden) return;
       try {
         const res = await fetch(`/api/anonymous-messages/${activeAnonId}`);
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (cancelled) return;
         if (res.ok) {
           setActiveAnonDetail(data);
-          setTimeout(() => {
-            anonMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-          }, 100);
+          const count = Array.isArray(data.messages) ? data.messages.length : 0;
+          const prev = lastAnonScrollRef.current;
+          if (prev.id !== activeAnonId || count > prev.count) {
+            lastAnonScrollRef.current = { id: activeAnonId, count };
+            setTimeout(() => {
+              anonMessagesEndRef.current?.scrollIntoView({ behavior: prev.id === activeAnonId ? "smooth" : "auto" });
+            }, 80);
+          }
+        } else if (!isPoll) {
+          setErrorMsg(data.error || "Failed to load anonymous conversation.");
         }
       } catch (e) {
+        if (cancelled) return;
         console.error("Load anon thread error:", e);
+        if (!isPoll) setErrorMsg("Network error loading anonymous conversation.");
       }
     };
 
-    loadAnonThread();
-    const interval = setInterval(loadAnonThread, 4000);
-    return () => clearInterval(interval);
-  }, [activeAnonId]);
+    loadAnonThread(false);
+    const interval = setInterval(() => loadAnonThread(true), 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [activeAnonId, user]);
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMessage.trim() || !activeConversationId || isSending) return;
+    if (!newMessage.trim() || !activeConversationId || isSending || activeConversation?.isBlocked) return;
 
+    setErrorMsg(null);
     setIsSending(true);
     try {
       const res = await fetch(`/api/messages/${activeConversationId}`, {
@@ -236,14 +312,22 @@ function MessagesContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: newMessage.trim() }),
       });
+      const sendData = await res.json().catch(() => ({}));
       if (res.ok) {
         setNewMessage("");
         const resThread = await fetch(`/api/messages/${activeConversationId}`);
-        const data = await resThread.json();
-        if (resThread.ok) setActiveConversation(data);
+        const data = await resThread.json().catch(() => null);
+        if (resThread.ok && data) {
+          setActiveConversation(data);
+          lastConvoScrollRef.current = { id: activeConversationId, count: data.messages?.length || 0 };
+          setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 60);
+        }
+      } else {
+        setErrorMsg(sendData.error || "Could not send message.");
       }
     } catch (e) {
       console.error("Send message error:", e);
+      setErrorMsg("Network error. Please check your connection.");
     } finally {
       setIsSending(false);
     }
@@ -253,6 +337,7 @@ function MessagesContent() {
     e.preventDefault();
     if (!newAnonMessage.trim() || !activeAnonId || isSendingAnon) return;
 
+    setErrorMsg(null);
     setIsSendingAnon(true);
     try {
       const res = await fetch(`/api/anonymous-messages/${activeAnonId}`, {
@@ -260,14 +345,22 @@ function MessagesContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: newAnonMessage.trim() }),
       });
+      const sendData = await res.json().catch(() => ({}));
       if (res.ok) {
         setNewAnonMessage("");
         const resThread = await fetch(`/api/anonymous-messages/${activeAnonId}`);
-        const data = await resThread.json();
-        if (resThread.ok) setActiveAnonDetail(data);
+        const data = await resThread.json().catch(() => null);
+        if (resThread.ok && data) {
+          setActiveAnonDetail(data);
+          lastAnonScrollRef.current = { id: activeAnonId, count: data.messages?.length || 0 };
+          setTimeout(() => anonMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 60);
+        }
+      } else {
+        setErrorMsg(sendData.error || "Could not send anonymous message.");
       }
     } catch (e) {
       console.error("Send anon error:", e);
+      setErrorMsg("Network error. Please check your connection.");
     } finally {
       setIsSendingAnon(false);
     }
@@ -275,12 +368,7 @@ function MessagesContent() {
 
   const handleConsent = async (consent: "CONTINUE" | "DECLINE") => {
     if (!activeAnonId || consentActionLoading) return;
-    if (consent === "DECLINE") {
-      setCrackReason("DECLINED");
-      setCrackTitle("Anonymous Chat Ended");
-      setCrackSubtitle("You declined this anonymous conversation. Thread is now permanently closed and archived.");
-      setCrackActive(true);
-    }
+    setErrorMsg(null);
     setConsentActionLoading(true);
     try {
       const res = await fetch(`/api/anonymous-messages/${activeAnonId}/consent`, {
@@ -288,77 +376,161 @@ function MessagesContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: consent, consent }),
       });
+      const payload = await res.json().catch(() => ({}));
       if (res.ok) {
+        if (consent === "DECLINE") {
+          setCrackReason("DECLINED");
+          setCrackTitle("Anonymous Chat Ended");
+          setCrackSubtitle("You declined this anonymous conversation. Thread is now permanently closed and archived.");
+          setCrackActive(true);
+        }
         const resThread = await fetch(`/api/anonymous-messages/${activeAnonId}`);
-        const data = await resThread.json();
-        if (resThread.ok) setActiveAnonDetail(data);
+        const data = await resThread.json().catch(() => null);
+        if (resThread.ok && data) setActiveAnonDetail(data);
         await fetchListData();
+      } else {
+        setErrorMsg(payload.error || "Could not update consent.");
       }
     } catch (e) {
       console.error("Consent action error:", e);
+      setErrorMsg("Network error. Please try again.");
     } finally {
       setConsentActionLoading(false);
     }
   };
 
   const handleBlockAnon = async () => {
-    if (!activeAnonId) return;
-    if (!confirm("Are you sure you want to block this anonymous sender? This conversation will end permanently.")) return;
-    setCrackReason("BLOCKED");
-    setCrackTitle("Anonymous Sender Blocked");
-    setCrackSubtitle("This user has been blocked. They will never be able to send you anonymous notes again.");
-    setCrackActive(true);
+    if (!activeAnonId || isBlocking) return;
+    setErrorMsg(null);
+    setIsBlocking(true);
     try {
       const res = await fetch(`/api/anonymous-messages/${activeAnonId}/block`, {
         method: "POST",
       });
+      const payload = await res.json().catch(() => ({}));
       if (res.ok) {
+        setConfirmBlockTarget(null);
+        setCrackReason("BLOCKED");
+        setCrackTitle("Anonymous Sender Blocked");
+        setCrackSubtitle("This user has been blocked. They will never be able to send you anonymous notes again.");
+        setCrackActive(true);
         const resThread = await fetch(`/api/anonymous-messages/${activeAnonId}`);
-        const data = await resThread.json();
-        if (resThread.ok) setActiveAnonDetail(data);
+        const data = await resThread.json().catch(() => null);
+        if (resThread.ok && data) setActiveAnonDetail(data);
         await fetchListData();
+      } else {
+        setErrorMsg(payload.error || "Failed to block anonymous sender.");
       }
     } catch (e) {
       console.error("Block sender error:", e);
+      setErrorMsg("Network error. Please try again.");
+    } finally {
+      setIsBlocking(false);
     }
   };
 
   const handleBlockConnected = async () => {
-    if (!activeConversation || !activeConversationId) return;
-    if (!confirm(`Are you sure you want to block @${activeConversation.peer.username}? Connection will be severed.`)) return;
-    setCrackReason("BLOCKED");
-    setCrackTitle("Connection Severed");
-    setCrackSubtitle(`You have severed your connection with @${activeConversation.peer.username}.`);
-    setCrackActive(true);
+    if (!activeConversation || !activeConversationId || isBlocking) return;
+    setErrorMsg(null);
+    setIsBlocking(true);
     try {
+      const blockRes = await fetch("/api/blocks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUserId: activeConversation.peer.id }),
+      });
+      if (!blockRes.ok) {
+        const d = await blockRes.json().catch(() => ({}));
+        setErrorMsg(d.error || "Failed to block user.");
+        return;
+      }
+
       const res = await fetch("/api/connections", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ peerId: activeConversation.peer.id }),
       });
-      if (res.ok) {
-        await fetchListData();
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setErrorMsg(d.error || "User blocked, but connection cleanup failed.");
       }
+
+      setConfirmBlockTarget(null);
+      setCrackReason("BLOCKED");
+      setCrackTitle("User Blocked");
+      setCrackSubtitle(`You have blocked @${activeConversation.peer.username} and severed your connection.`);
+      setCrackActive(true);
+      await fetchListData();
     } catch (e) {
       console.error("Block connected error:", e);
+      setErrorMsg("Network error. Please try again.");
+    } finally {
+      setIsBlocking(false);
     }
   };
 
   const handleRespondRequest = async (requestId: string, action: "ACCEPT" | "REJECT") => {
+    if (respondingReqId) return;
+    setErrorMsg(null);
+    setRespondingReqId(requestId);
     try {
       const res = await fetch("/api/connections/respond", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requestId, action }),
       });
+      const payload = await res.json().catch(() => ({}));
       if (res.ok) {
         await fetchListData();
         await refreshUser();
+      } else {
+        setErrorMsg(payload.error || "Could not respond to request.");
       }
     } catch (e) {
       console.error("Respond request error:", e);
+      setErrorMsg("Network error. Please try again.");
+    } finally {
+      setRespondingReqId(null);
     }
   };
+
+  if (authLoading) {
+    return (
+      <div className="max-w-5xl mx-auto px-6 py-20 text-center text-sm text-muted">
+        Loading messages...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="max-w-lg mx-auto px-6 py-20 text-center space-y-4">
+        <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
+          <MessageSquare className="w-6 h-6" />
+        </div>
+        <h1 className="font-sora text-2xl font-semibold text-text">Messages</h1>
+        <p className="text-sm text-muted">
+          Sign in to view your direct chats, anonymous notes, connection requests, and private groups.
+        </p>
+        <div className="flex items-center justify-center gap-3 pt-2">
+          <Link
+            prefetch={false}
+            href="/login"
+            className="px-5 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover transition-colors"
+          >
+            Sign in
+          </Link>
+          <Link
+            prefetch={false}
+            href="/signup"
+            className="px-5 py-2.5 rounded-xl hairline text-sm font-medium text-text hover:bg-soft transition-colors"
+          >
+            Create Account
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-5xl mx-auto px-6 md:px-14 py-8 flex flex-col gap-6">
@@ -371,8 +543,8 @@ function MessagesContent() {
           </h1>
         </div>
 
-        {/* Underline Tabs: Messages vs Anonymous vs Requests */}
-        <div className="flex items-center gap-7">
+        {/* Underline Tabs: Messages vs Anonymous vs Requests + Groups */}
+        <div className="flex items-center gap-4 sm:gap-6 flex-wrap">
           <button
             type="button"
             onClick={() => {
@@ -436,8 +608,37 @@ function MessagesContent() {
               />
             )}
           </button>
+
+          <Link
+            prefetch={false}
+            href="/groups"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg hairline text-xs font-medium text-text hover:bg-soft transition-colors whitespace-nowrap shrink-0"
+          >
+            <Users className="w-3.5 h-3.5 text-primary" />
+            <span>Groups</span>
+            {(counts.pendingGroupInvites || 0) > 0 && (
+              <span className="w-1.5 h-1.5 rounded-full bg-coral inline-block" />
+            )}
+          </Link>
         </div>
       </div>
+
+      {/* Inline Error Banner */}
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-coral/10 border border-coral/30 text-coral text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            className="text-coral/80 hover:text-coral font-medium shrink-0 px-2"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* TWO-PANE CHAT CONTAINER (340px list + flexible thread) */}
       <div className="hairline rounded-2xl bg-surface-elevated/40 overflow-hidden flex h-[calc(100vh-210px)] min-h-[540px] shadow-sm">
@@ -527,15 +728,17 @@ function MessagesContent() {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        disabled={respondingReqId === req.id}
                         onClick={() => handleRespondRequest(req.id, "ACCEPT")}
-                        className="flex-1 py-1 rounded-full bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover transition-colors shadow-sm"
+                        className="flex-1 py-1 rounded-full bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover disabled:opacity-50 transition-colors shadow-sm"
                       >
-                        Accept
+                        {respondingReqId === req.id ? "..." : "Accept"}
                       </button>
                       <button
                         type="button"
+                        disabled={respondingReqId === req.id}
                         onClick={() => handleRespondRequest(req.id, "REJECT")}
-                        className="flex-1 py-1 rounded-full border border-border text-xs text-muted hover:text-coral transition-colors"
+                        className="flex-1 py-1 rounded-full border border-border text-xs text-muted hover:text-coral disabled:opacity-50 transition-colors"
                       >
                         Decline
                       </button>
@@ -647,14 +850,35 @@ function MessagesContent() {
                 </div>
 
                 {activeAnonDetail.conversation.status === "ACTIVE" && (
-                  <button
-                    type="button"
-                    onClick={handleBlockAnon}
-                    className="text-xs text-muted hover:text-coral transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-coral/10"
-                  >
-                    <Ban className="w-3.5 h-3.5" />
-                    <span>Block</span>
-                  </button>
+                  confirmBlockTarget === "anon" ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isBlocking}
+                        onClick={handleBlockAnon}
+                        className="text-xs font-medium bg-coral text-white px-3 py-1 rounded-full hover:opacity-90 disabled:opacity-50 transition-opacity"
+                      >
+                        {isBlocking ? "Blocking..." : "Confirm Block"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBlocking}
+                        onClick={() => setConfirmBlockTarget(null)}
+                        className="text-xs text-muted hover:text-text px-2 py-1"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmBlockTarget("anon")}
+                      className="text-xs text-muted hover:text-coral transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-coral/10"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>Block</span>
+                    </button>
+                  )
                 )}
               </div>
 
@@ -844,15 +1068,38 @@ function MessagesContent() {
                   >
                     View Profile
                   </Link>
-                  <button
-                    type="button"
-                    onClick={handleBlockConnected}
-                    className="text-xs text-muted hover:text-coral transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-coral/10"
-                    title="Sever connection"
-                  >
-                    <Ban className="w-3.5 h-3.5" />
-                    <span>Block</span>
-                  </button>
+                  {!activeConversation.isBlocked && (
+                    confirmBlockTarget === "connected" ? (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isBlocking}
+                          onClick={handleBlockConnected}
+                          className="text-xs font-medium bg-coral text-white px-3 py-1 rounded-full hover:opacity-90 disabled:opacity-50 transition-opacity"
+                        >
+                          {isBlocking ? "Blocking..." : "Confirm Block"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBlocking}
+                          onClick={() => setConfirmBlockTarget(null)}
+                          className="text-xs text-muted hover:text-text px-2 py-1"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmBlockTarget("connected")}
+                        className="text-xs text-muted hover:text-coral transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-coral/10"
+                        title="Block user"
+                      >
+                        <Ban className="w-3.5 h-3.5" />
+                        <span>Block</span>
+                      </button>
+                    )
+                  )}
                 </div>
               </div>
 
@@ -894,22 +1141,30 @@ function MessagesContent() {
               </div>
 
               {/* Composer */}
-              <form onSubmit={handleSendMessage} className="hairline-t p-3.5 px-5 flex items-center gap-2 bg-surface-elevated/70">
-                <input
-                  type="text"
-                  value={newMessage}
-                  onChange={(e) => setNewMessage(e.target.value)}
-                  placeholder={`Message @${activeConversation.peer.username}...`}
-                  className="flex-1 rounded-full border border-input-border bg-input-bg px-4 py-2.5 text-sm text-input-text placeholder:text-input-placeholder focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition"
-                />
-                <button
-                  type="submit"
-                  disabled={isSending || !newMessage.trim()}
-                  className="p-2.5 rounded-full bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-50 transition-colors shadow-sm"
-                >
-                  <Send className="w-4 h-4" />
-                </button>
-              </form>
+              {activeConversation.isBlocked ? (
+                <div className="hairline-t p-3.5 px-5 text-center text-xs text-coral bg-coral/10 flex items-center justify-center gap-2">
+                  <Ban className="w-3.5 h-3.5 shrink-0" />
+                  <span>Messaging is unavailable because one of you has blocked the other.</span>
+                </div>
+              ) : (
+                <form onSubmit={handleSendMessage} className="hairline-t p-3.5 px-5 flex items-center gap-2 bg-surface-elevated/70">
+                  <input
+                    type="text"
+                    maxLength={2000}
+                    value={newMessage}
+                    onChange={(e) => setNewMessage(e.target.value)}
+                    placeholder={`Message @${activeConversation.peer.username}...`}
+                    className="flex-1 rounded-full border border-input-border bg-input-bg px-4 py-2.5 text-sm text-input-text placeholder:text-input-placeholder focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSending || !newMessage.trim()}
+                    className="p-2.5 rounded-full bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-50 transition-colors shadow-sm"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </form>
+              )}
             </>
           ) : (
             <div className="m-auto text-center p-8 text-muted space-y-2">

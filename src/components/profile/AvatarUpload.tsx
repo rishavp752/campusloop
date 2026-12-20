@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { Camera, Trash2, Upload, AlertCircle, Check, Loader2 } from "lucide-react";
 import Avatar from "@/components/ui/Avatar";
 import { useAuth } from "@/context/AuthContext";
@@ -25,12 +25,22 @@ export default function AvatarUpload({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setErrorMessage(null);
     setSuccessMessage(null);
+    setConfirmDelete(false);
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -47,13 +57,16 @@ export default function AvatarUpload({
       return;
     }
 
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+    }
     setSelectedFile(file);
     const objectUrl = URL.createObjectURL(file);
     setPreviewUrl(objectUrl);
   };
 
   const handleUpload = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || isUploading) return;
 
     setIsUploading(true);
     setErrorMessage(null);
@@ -67,16 +80,22 @@ export default function AvatarUpload({
         body: formData,
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setErrorMessage(data.error || "Failed to upload photo.");
+        setErrorMessage(data?.error || "Failed to upload photo.");
       } else {
         setSuccessMessage("Profile photo updated!");
         setSelectedFile(null);
+        if (previewUrl) {
+          URL.revokeObjectURL(previewUrl);
+        }
         setPreviewUrl(null);
+        if (fileInputRef.current) {
+          fileInputRef.current.value = "";
+        }
         await refreshUser();
         if (onAvatarUpdated) {
-          onAvatarUpdated(data.avatarUrl);
+          onAvatarUpdated(data?.avatarUrl ?? null);
         }
         setTimeout(() => setSuccessMessage(null), 3500);
       }
@@ -100,8 +119,7 @@ export default function AvatarUpload({
   };
 
   const handleDeleteAvatar = async () => {
-    if (!confirm("Remove your profile photo and restore the default gradient avatar?")) return;
-
+    if (isDeleting) return;
     setIsDeleting(true);
     setErrorMessage(null);
 
@@ -110,11 +128,12 @@ export default function AvatarUpload({
         method: "DELETE",
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setErrorMessage(data.error || "Failed to remove photo.");
+        setErrorMessage(data?.error || "Failed to remove photo.");
       } else {
         setSuccessMessage("Profile photo removed.");
+        setConfirmDelete(false);
         setSelectedFile(null);
         setPreviewUrl(null);
         await refreshUser();
@@ -230,20 +249,38 @@ export default function AvatarUpload({
                 <span>Upload Photo</span>
               </button>
 
-              {hasCustomAvatar && (
+              {hasCustomAvatar && !confirmDelete && (
                 <button
                   type="button"
-                  onClick={handleDeleteAvatar}
+                  onClick={() => setConfirmDelete(true)}
                   disabled={isDeleting}
                   className="px-3.5 py-2 rounded-full border border-coral/30 hover:bg-coral/10 text-xs text-coral transition-colors flex items-center gap-1.5"
                 >
-                  {isDeleting ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Trash2 className="w-3.5 h-3.5" />
-                  )}
+                  <Trash2 className="w-3.5 h-3.5" />
                   <span>Remove</span>
                 </button>
+              )}
+
+              {hasCustomAvatar && confirmDelete && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDeleteAvatar}
+                    disabled={isDeleting}
+                    className="px-3.5 py-2 rounded-full bg-coral text-white text-xs font-medium hover:opacity-90 disabled:opacity-50 transition-colors flex items-center gap-1.5"
+                  >
+                    {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Confirm remove</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    disabled={isDeleting}
+                    className="px-3 py-2 rounded-full border border-border text-xs text-muted hover:text-text transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
               )}
             </>
           )}

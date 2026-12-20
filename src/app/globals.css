@@ -3,36 +3,36 @@
 @tailwind utilities;
 
 @layer base {
-  /* DAY (Luminous Studio Pearl & Electric Cobalt) */
+  /* DAY (Airy Frosted Pearl, Sky-Blush Mist & Deep Ocean Navy) */
   :root {
-    --bg: #F4F7FF;
-    --border: #D6DFF5;
-    --text: #0B1026;
-    --muted: #4A5578;
-    --primary: #2541F5;
-    --primary-hover: #1931D4;
+    --bg: #F5F9FC;
+    --border: #D9E5F0;
+    --text: #0D2235;
+    --muted: #5A7186;
+    --primary: #0B3954;
+    --primary-hover: #0F4C70;
     --on-primary: #FFFFFF;
-    --soft: #E8EEFF;
-    --coral: #F43F5E;
+    --soft: #EAF2F8;
+    --coral: #E11D48;
     --coral-text: #BE123C;
     --green: #059669;
     --surface-elevated: #FFFFFF;
-    --focus-ring: rgba(37, 65, 245, 0.35);
+    --focus-ring: rgba(30, 124, 194, 0.28);
 
     /* Form & Input Tokens - DAY */
-    --input-bg: #FFFFFF;
-    --input-border: #CFD8F0;
-    --input-border-focus: #2541F5;
-    --input-text: #0B1026;
-    --input-placeholder: #737EA0;
-    --input-focus-ring: rgba(37, 65, 245, 0.18);
+    --input-bg: #F8FBFD;
+    --input-border: #D0DFEC;
+    --input-border-focus: #1E7CC2;
+    --input-text: #0D2235;
+    --input-placeholder: #8197AA;
+    --input-focus-ring: rgba(30, 124, 194, 0.16);
 
     /* RGB values for alpha utility functions */
-    --soft-rgb: 232 238 255;
-    --bg-rgb: 244 247 255;
+    --soft-rgb: 234 242 248;
+    --bg-rgb: 245 249 252;
     --surface-elevated-rgb: 255 255 255;
-    --primary-rgb: 37 65 245;
-    --coral-rgb: 244 63 94;
+    --primary-rgb: 11 57 84;
+    --coral-rgb: 225 29 72;
     --green-rgb: 5 150 105;
 
     /* Semantic mappings */
@@ -42,14 +42,14 @@
     --campus-muted: var(--muted);
     --campus-primary: var(--primary);
     --campus-primary-deep: var(--primary-hover);
-    --campus-primary-bright: #4D66FF;
-    --campus-lavender: #8FA3FF;
-    --campus-lavender-soft: #E3EAFF;
+    --campus-primary-bright: #1E7CC2;
+    --campus-lavender: #7FB8DF;
+    --campus-lavender-soft: #E5F2FA;
     --campus-coral: var(--coral);
     --campus-flag-green: var(--green);
     --campus-flag-green-bg: rgba(5, 150, 105, 0.10);
     --campus-flag-red: var(--coral);
-    --campus-flag-red-bg: rgba(244, 63, 94, 0.10);
+    --campus-flag-red-bg: rgba(225, 29, 72, 0.09);
     --campus-surface: var(--bg);
     --campus-card: var(--surface-elevated);
     --campus-elevated: var(--soft);
@@ -284,35 +284,46 @@
 
 /* Architectural Surface Classes */
 .glass {
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(217, 229, 240, 0.85);
+  box-shadow: 0 8px 28px -14px rgba(11, 57, 84, 0.10);
 }
 .dark .glass {
   background: rgba(17, 17, 21, 0.85);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--border);
+  box-shadow: none;
 }
 
 .glass-strong {
-  background: rgba(244, 247, 255, 0.86);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border-color: rgba(217, 229, 240, 0.9);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset;
 }
 .dark .glass-strong {
   background: rgba(8, 9, 14, 0.86);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border-color: var(--border);
+  box-shadow: none;
 }
 
-/* Crisp Studio Depth on Light Mode elevated cards */
+/* Luminous Frosted Studio Depth on Light Mode elevated cards */
 :root:not(.dark) .bg-surface-elevated.hairline,
 :root:not(.dark) .bg-surface-elevated.border {
-  box-shadow: 0 8px 26px -12px rgba(24, 42, 130, 0.11);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 10px 30px -16px rgba(11, 57, 84, 0.13);
+}
+
+/* Subtle dreamy cerulean-to-navy glow for Day Mode active buttons & highlights */
+:root:not(.dark) .bg-primary {
+  box-shadow: 0 6px 18px -8px rgba(11, 57, 84, 0.45);
 }
 
 .font-display {

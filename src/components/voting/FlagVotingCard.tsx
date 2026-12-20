@@ -72,7 +72,7 @@ export default function FlagVotingCard({
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErrorMsg(data.error || "Failed to submit vote.");
       } else {

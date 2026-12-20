@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { safeParseJson, verifySameOrigin } from "@/lib/security";
+import { maskProfanity } from "@/lib/profanity";
 
 export async function GET(
   req: Request,
@@ -28,7 +30,7 @@ export async function GET(
 
     const formatted = comments.map((c) => ({
       id: c.id,
-      content: c.content,
+      content: maskProfanity(c.content).text,
       createdAt: c.createdAt,
       author: {
         username: c.author.username,
@@ -50,6 +52,10 @@ export async function POST(
   { params }: { params: { id: string } }
 ) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+    }
+
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json(
@@ -58,10 +64,20 @@ export async function POST(
       );
     }
 
-    const { content } = await req.json();
+    const body = await safeParseJson<{ content?: unknown }>(req);
+    if (!body) {
+      return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+    }
+    const { content } = body;
     if (!content || typeof content !== "string" || content.trim().length === 0) {
       return NextResponse.json({ error: "Comment cannot be empty." }, { status: 400 });
     }
+
+    if (content.trim().length > 1000) {
+      return NextResponse.json({ error: "Comment exceeds the 1,000 character limit." }, { status: 400 });
+    }
+
+    const maskedComment = maskProfanity(content.trim());
 
     const post = await prisma.post.findUnique({
       where: { id: params.id },
@@ -75,7 +91,7 @@ export async function POST(
       data: {
         postId: post.id,
         authorId: currentUser.id,
-        content: content.trim(),
+        content: maskedComment.text,
       },
       include: {
         author: {

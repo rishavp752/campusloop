@@ -26,6 +26,15 @@ export default function CreatePostModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isSubmitting) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, isSubmitting, onClose]);
+
   if (!isOpen) return null;
 
   const handleAddOption = () => {
@@ -48,6 +57,7 @@ export default function CreatePostModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!content.trim()) {
       setErrorMsg("Please write some content for your campus post.");
       return;
@@ -87,7 +97,7 @@ export default function CreatePostModal({
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErrorMsg(data.error || "Failed to publish post.");
       } else {
@@ -186,9 +196,9 @@ export default function CreatePostModal({
                 maxLength={2000}
                 className="w-full bg-input-bg border border-input-border rounded-xl p-3.5 text-input-text font-sora text-sm md:text-base placeholder:text-input-placeholder focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none transition-all"
               />
-              <div className="flex justify-between items-center text-xs text-muted mt-1 px-1">
-                <span>Your identity is strictly concealed</span>
-                <span>{content.length}/2000</span>
+              <div className="flex justify-between items-center text-xs text-muted mt-1 px-1 gap-2">
+                <span>Anonymous to peers · Vulgar words auto-mask as *******</span>
+                <span className="shrink-0">{content.length}/2000</span>
               </div>
             </div>
 

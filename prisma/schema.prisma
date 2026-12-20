@@ -16,6 +16,7 @@ model User {
   status                  String              @default("ACTIVE") // ACTIVE, PENDING_APPROVAL, SUSPENDED
   collegeMembershipStatus String              @default("VERIFIED_STUDENT")
   lastAcknowledgedAdmirerMilestone Int        @default(0)
+  lastSeenAt              DateTime?
   createdAt               DateTime            @default(now())
   updatedAt               DateTime            @updatedAt
 
@@ -60,6 +61,16 @@ model User {
   moderationActions       ModerationAuditLog[]
   invitationsCreated      InvitationCode[]    @relation("InvitesCreated")
   invitationUsed          InvitationCode?     @relation("InviteUsed")
+
+  // Private Groups Relations
+  groupsOwned             Group[]             @relation("GroupsOwned")
+  groupMemberships        GroupMember[]
+  groupInvitesSent        GroupInvitation[]   @relation("GroupInvitesSent")
+  groupInvitesReceived    GroupInvitation[]   @relation("GroupInvitesReceived")
+  groupMessages           GroupMessage[]
+
+  @@index([lastSeenAt])
+  @@index([role, status])
 }
 
 model UserProfile {
@@ -89,7 +100,7 @@ model InvitationCode {
   code        String    @unique
   isUsed      Boolean   @default(false)
   usedById    String?   @unique
-  usedBy      User?     @relation("InviteUsed", fields: [usedById], references: [id])
+  usedBy      User?     @relation("InviteUsed", fields: [usedById], references: [id], onDelete: SetNull)
   usedAt      DateTime?
   createdById String
   createdBy   User      @relation("InvitesCreated", fields: [createdById], references: [id])
@@ -105,6 +116,9 @@ model Session {
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   expiresAt    DateTime
   createdAt    DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model Vote {
@@ -118,6 +132,7 @@ model Vote {
   updatedAt    DateTime @updatedAt
 
   @@unique([voterId, targetUserId])
+  @@index([targetUserId, createdAt])
 }
 
 model SecretLover {
@@ -145,6 +160,9 @@ model Post {
   comments    Comment[]
   reactions   PostReaction[]
   reports     Report[]
+
+  @@index([isHidden, createdAt])
+  @@index([authorId])
 }
 
 model Poll {
@@ -188,6 +206,8 @@ model Comment {
   content   String
   isHidden  Boolean  @default(false)
   createdAt DateTime @default(now())
+
+  @@index([postId, isHidden, createdAt])
 }
 
 model PostReaction {
@@ -248,6 +268,9 @@ model Message {
   content        String
   isRead         Boolean      @default(false)
   createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([isRead, senderId])
 }
 
 // ================= ANONYMOUS MESSAGING MODELS =================
@@ -309,6 +332,8 @@ model Notification {
   link      String?
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
+
+  @@index([userId, isRead, createdAt])
 }
 
 model Report {
@@ -322,6 +347,8 @@ model Report {
   createdAt  DateTime @default(now())
   postId     String?
   post       Post?    @relation(fields: [postId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
 }
 
 model Block {
@@ -344,6 +371,8 @@ model ModerationAuditLog {
   targetId   String
   reason     String
   createdAt  DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 model UserSettings {
@@ -357,4 +386,102 @@ model UserSettings {
   notifyOnComments       Boolean @default(true)
   allowSecretLovers      Boolean @default(true)
   allowAnonymousMessages Boolean @default(true)
+}
+
+model SystemSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model SiteVisit {
+  id          String   @id @default(cuid())
+  visitorHash String
+  dateKey     String
+  hits        Int      @default(1)
+  lastPath    String   @default("/")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([visitorHash, dateKey])
+  @@index([dateKey])
+}
+
+model LoginAttempt {
+  key           String    @id
+  count         Int       @default(0)
+  firstFailedAt DateTime  @default(now())
+  lockedUntil   DateTime?
+  updatedAt     DateTime  @updatedAt
+
+  @@index([lockedUntil])
+}
+
+// ================= PRIVATE GROUPS (WHATSAPP / TELEGRAM STYLE) =================
+
+model Group {
+  id                  String            @id @default(cuid())
+  name                String
+  description         String?
+  accentColor         String            @default("#2541F5")
+  ownerId             String
+  owner               User              @relation("GroupsOwned", fields: [ownerId], references: [id], onDelete: Cascade)
+  allowMembersInvite  Boolean           @default(false)
+  onlyAdminsMessage   Boolean           @default(false)
+  slowModeSeconds     Int               @default(0)
+  pinnedMessageId     String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  members             GroupMember[]
+  invitations         GroupInvitation[]
+  messages            GroupMessage[]
+
+  @@index([updatedAt])
+  @@index([ownerId])
+}
+
+model GroupMember {
+  id            String    @id @default(cuid())
+  groupId       String
+  group         Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role          String    @default("MEMBER") // OWNER, ADMIN, MEMBER
+  isMuted       Boolean   @default(false)
+  lastMessageAt DateTime?
+  joinedAt      DateTime  @default(now())
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+model GroupInvitation {
+  id          String    @id @default(cuid())
+  groupId     String
+  group       Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  inviterId   String
+  inviter     User      @relation("GroupInvitesSent", fields: [inviterId], references: [id], onDelete: Cascade)
+  inviteeId   String
+  invitee     User      @relation("GroupInvitesReceived", fields: [inviteeId], references: [id], onDelete: Cascade)
+  status      String    @default("PENDING") // PENDING, ACCEPTED, DECLINED, REVOKED
+  createdAt   DateTime  @default(now())
+  respondedAt DateTime?
+
+  @@unique([groupId, inviteeId])
+  @@index([inviteeId, status])
+  @@index([groupId, status])
+}
+
+model GroupMessage {
+  id        String   @id @default(cuid())
+  groupId   String
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  content   String
+  isSystem  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([groupId, createdAt])
 }

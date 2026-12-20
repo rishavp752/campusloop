@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { safeParseJson, verifySameOrigin } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
@@ -9,13 +10,24 @@ export async function POST(
   { params }: { params: { conversationId: string } }
 ) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
+    }
+
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const { conversationId } = params;
-    const body = await req.json();
+    if (!conversationId || typeof conversationId !== "string") {
+      return NextResponse.json({ error: "Invalid conversation ID" }, { status: 400 });
+    }
+
+    const body = await safeParseJson<{ action?: unknown }>(req);
+    if (!body) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
     const { action } = body;
 
     if (action !== "CONTINUE" && action !== "DECLINE") {
@@ -47,9 +59,36 @@ export async function POST(
       );
     }
 
+    const otherUserId = isInitiator ? convo.recipientId : convo.senderId;
+    const [isAnonBlocked, isUserBlocked] = await Promise.all([
+      prisma.anonymousBlock.findFirst({
+        where: {
+          OR: [
+            { blockerId: otherUserId, blockedId: user.id },
+            { blockerId: user.id, blockedId: otherUserId },
+          ],
+        },
+      }),
+      prisma.block.findFirst({
+        where: {
+          OR: [
+            { blockerId: otherUserId, blockedId: user.id },
+            { blockerId: user.id, blockedId: otherUserId },
+          ],
+        },
+      }),
+    ]);
+
+    if (isAnonBlocked || isUserBlocked) {
+      return NextResponse.json(
+        { error: "Unable to continue this conversation." },
+        { status: 403 }
+      );
+    }
+
     if (action === "DECLINE") {
-      const updated = await prisma.anonymousConversation.update({
-        where: { id: convo.id },
+      const updated = await prisma.anonymousConversation.updateMany({
+        where: { id: convo.id, status: "ACTIVE" },
         data: {
           status: "ENDED",
           senderDeclined: isInitiator ? true : undefined,
@@ -58,28 +97,51 @@ export async function POST(
         },
       });
 
+      if (updated.count === 0) {
+        return NextResponse.json(
+          { error: "This conversation has already ended." },
+          { status: 400 }
+        );
+      }
+
       return NextResponse.json({
         success: true,
-        status: updated.status,
+        status: "ENDED",
         hasDeclined: true,
         message: "You declined to continue. This anonymous chat is now closed.",
       });
     }
 
     // action === "CONTINUE"
-    const willInitiatorConsent = isInitiator ? true : convo.senderConsent;
-    const willRecipientConsent = isRecipient ? true : convo.recipientConsent;
-    const shouldUnlock = willInitiatorConsent && willRecipientConsent;
+    const updated = await prisma.$transaction(async (tx) => {
+      const mark = await tx.anonymousConversation.updateMany({
+        where: { id: convo.id, status: "ACTIVE" },
+        data: {
+          senderConsent: isInitiator ? true : undefined,
+          recipientConsent: isRecipient ? true : undefined,
+          updatedAt: new Date(),
+        },
+      });
+      if (mark.count === 0) return null;
 
-    const updated = await prisma.anonymousConversation.update({
-      where: { id: convo.id },
-      data: {
-        senderConsent: isInitiator ? true : undefined,
-        recipientConsent: isRecipient ? true : undefined,
-        isUnlocked: shouldUnlock,
-        updatedAt: new Date(),
-      },
+      const latest = await tx.anonymousConversation.findUnique({ where: { id: convo.id } });
+      if (!latest) return null;
+
+      if (latest.senderConsent && latest.recipientConsent && !latest.isUnlocked) {
+        return tx.anonymousConversation.update({
+          where: { id: convo.id },
+          data: { isUnlocked: true, updatedAt: new Date() },
+        });
+      }
+      return latest;
     });
+
+    if (!updated) {
+      return NextResponse.json(
+        { error: "This conversation has already ended." },
+        { status: 400 }
+      );
+    }
 
     return NextResponse.json({
       success: true,
@@ -87,7 +149,7 @@ export async function POST(
       otherConsent: isInitiator ? updated.recipientConsent : updated.senderConsent,
       isUnlocked: updated.isUnlocked,
       status: updated.status,
-      message: shouldUnlock
+      message: updated.isUnlocked
         ? "Both participants agreed! The conversation is now unlocked for unlimited messages."
         : "Your consent has been recorded. Waiting for the other participant to agree.",
     });

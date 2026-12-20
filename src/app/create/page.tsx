@@ -73,7 +73,7 @@ export default function CreatePage() {
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErrorMsg(data.error || "Failed to publish post.");
       } else {
@@ -126,7 +126,7 @@ export default function CreatePage() {
           New <span className="font-semibold">buzz.</span>
         </h1>
         <p className="text-sm text-muted mt-2 leading-relaxed">
-          Your identity is never shown to peers. Speak freely and adhere to CampusLoop community standards.
+          Your identity is never shown to peers. Any vulgar or abusive words in public posts and polls are automatically masked as *******.
         </p>
       </div>
 

@@ -2,9 +2,14 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getEligibleMilestone } from "@/lib/admirer-milestones";
+import { safeParseJson, verifySameOrigin } from "@/lib/security";
 
 export async function POST(req: Request) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+    }
+
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json(
@@ -13,19 +18,29 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = await req.json();
-    const { targetUserId, targetUsername } = body;
+    const body = await safeParseJson<{
+      targetUserId?: unknown;
+      targetUsername?: unknown;
+    }>(req);
+    if (!body) {
+      return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+    }
+
+    const targetUserId = typeof body.targetUserId === "string" ? body.targetUserId.trim() : "";
+    const targetUsername = typeof body.targetUsername === "string" ? body.targetUsername.trim().toLowerCase() : "";
+
+    if (!targetUserId && !targetUsername) {
+      return NextResponse.json({ error: "Target student is required." }, { status: 400 });
+    }
 
     const targetUser = await prisma.user.findFirst({
-      where: targetUserId
-        ? { id: targetUserId }
-        : { username: targetUsername?.toLowerCase() },
+      where: targetUserId ? { id: targetUserId } : { username: targetUsername },
       include: {
         settings: true,
       },
     });
 
-    if (!targetUser) {
+    if (!targetUser || targetUser.status === "SUSPENDED") {
       return NextResponse.json({ error: "Target student not found." }, { status: 404 });
     }
 
@@ -33,6 +48,21 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: "You cannot send a secret admirer token to yourself." },
         { status: 400 }
+      );
+    }
+
+    const block = await prisma.block.findFirst({
+      where: {
+        OR: [
+          { blockerId: currentUser.id, blockedId: targetUser.id },
+          { blockerId: targetUser.id, blockedId: currentUser.id },
+        ],
+      },
+    });
+    if (block) {
+      return NextResponse.json(
+        { error: "Unable to send a secret admirer token to this student." },
+        { status: 403 }
       );
     }
 
@@ -53,41 +83,61 @@ export async function POST(req: Request) {
     });
 
     let hasSent = false;
+    let newlyCreated = false;
 
     if (existingToken) {
       // Withdraw token
-      await prisma.secretLover.delete({
+      await prisma.secretLover.deleteMany({
         where: { id: existingToken.id },
       });
       hasSent = false;
     } else {
-      // Send token
-      await prisma.secretLover.create({
-        data: {
-          senderId: currentUser.id,
-          recipientId: targetUser.id,
-        },
-      });
+      // Send token (handle concurrent double-click)
+      try {
+        await prisma.secretLover.create({
+          data: {
+            senderId: currentUser.id,
+            recipientId: targetUser.id,
+          },
+        });
+        newlyCreated = true;
+      } catch (err: any) {
+        if (err?.code !== "P2002") throw err;
+      }
       hasSent = true;
 
-      // Create anonymous notification
-      await prisma.notification.create({
-        data: {
-          userId: targetUser.id,
-          type: "SECRET_LOVER",
-          title: "Secret Admirer Added 💕",
-          message: "Someone on campus secretly admires you! Your secret lover count just went up.",
-          link: `/u/${targetUser.username}`,
-        },
-      });
+      if (newlyCreated) {
+        await prisma.notification.create({
+          data: {
+            userId: targetUser.id,
+            type: "SECRET_LOVER",
+            title: "Secret Admirer Added 💕",
+            message: "Someone on campus secretly admires you! Your secret lover count just went up.",
+            link: `/u/${targetUser.username}`,
+          },
+        });
+      }
     }
 
-    const secretLoverCount = await prisma.secretLover.count({
-      where: { recipientId: targetUser.id },
-    });
+    const [secretLoverCount, reverseToken] = await Promise.all([
+      prisma.secretLover.count({ where: { recipientId: targetUser.id } }),
+      hasSent
+        ? prisma.secretLover.findUnique({
+            where: {
+              senderId_recipientId: {
+                senderId: targetUser.id,
+                recipientId: currentUser.id,
+              },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const isMutual = hasSent && !!reverseToken;
 
     // Check for Secret Admirer Milestone (Section 8)
-    if (hasSent) {
+    if (newlyCreated) {
       const eligibleMilestone = getEligibleMilestone(
         secretLoverCount,
         targetUser.lastAcknowledgedAdmirerMilestone || 0
@@ -108,6 +158,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       success: true,
       hasSent,
+      isMutual,
       secretLoverCount,
     });
   } catch (error) {

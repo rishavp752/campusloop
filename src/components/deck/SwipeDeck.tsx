@@ -46,24 +46,8 @@ export default function SwipeDeck({ initialCards, onVoteSuccess }: SwipeDeckProp
     setCards((prev) => prev.slice(1));
 
     if (action !== "SKIP") {
-      if (action === "GREEN") {
-        setSessionVotes((prev) => ({ ...prev, green: prev.green + 1 }));
-        try {
-          confetti({
-            particleCount: 40,
-            spread: 55,
-            startVelocity: 26,
-            origin: { y: 0.65 },
-            colors: ["#34D399", "#2B44FF", "#F4F3EF"],
-            scalar: 0.8,
-          });
-        } catch {}
-      } else {
-        setSessionVotes((prev) => ({ ...prev, red: prev.red + 1 }));
-      }
-
       try {
-        await fetch("/api/votes", {
+        const res = await fetch("/api/votes", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -71,9 +55,34 @@ export default function SwipeDeck({ initialCards, onVoteSuccess }: SwipeDeckProp
             type: action,
           }),
         });
-        if (onVoteSuccess) onVoteSuccess();
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          setCrushFeedback(data?.error || "Could not record your vote.");
+          setTimeout(() => setCrushFeedback(null), 3000);
+          setCards((prev) => [cardToVote, ...prev]);
+        } else {
+          if (action === "GREEN") {
+            setSessionVotes((prev) => ({ ...prev, green: prev.green + 1 }));
+            try {
+              confetti({
+                particleCount: 40,
+                spread: 55,
+                startVelocity: 26,
+                origin: { y: 0.65 },
+                colors: ["#34D399", "#2B44FF", "#F4F3EF"],
+                scalar: 0.8,
+              });
+            } catch {}
+          } else {
+            setSessionVotes((prev) => ({ ...prev, red: prev.red + 1 }));
+          }
+          if (onVoteSuccess) onVoteSuccess();
+        }
       } catch (err) {
         console.error("Vote action failed:", err);
+        setCards((prev) => [cardToVote, ...prev]);
+        setCrushFeedback("Network error. Vote was not saved.");
+        setTimeout(() => setCrushFeedback(null), 3000);
       }
     }
 
@@ -83,15 +92,19 @@ export default function SwipeDeck({ initialCards, onVoteSuccess }: SwipeDeckProp
   };
 
   const handleCrush = async () => {
-    if (!activeCard) return;
+    if (!activeCard || isAnimating) return;
     try {
       const res = await fetch("/api/secret-lover", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ targetUserId: activeCard.id }),
       });
-      const data = await res.json();
-      if (data.isMutual) {
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setCrushFeedback(data?.error || "Could not record crush right now.");
+      } else if (data?.hasSent === false) {
+        setCrushFeedback("Secret crush withdrawn.");
+      } else if (data?.isMutual) {
         setCrushFeedback(`Mutual match unlocked with ${activeCard.displayName.split(" ")[0]}.`);
       } else {
         setCrushFeedback("Secret crush recorded. Your identity remains sealed.");
@@ -107,7 +120,7 @@ export default function SwipeDeck({ initialCards, onVoteSuccess }: SwipeDeckProp
     setIsRefreshing(true);
     try {
       const res = await fetch("/api/deck");
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.cards) {
         setCards(data.cards);
       }

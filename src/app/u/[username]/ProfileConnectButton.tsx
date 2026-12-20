@@ -21,6 +21,7 @@ export default function ProfileConnectButton({
   const router = useRouter();
   const [status, setStatus] = useState(initialStatus);
   const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleConnect = async () => {
     if (!isAuthenticated) {
@@ -28,18 +29,24 @@ export default function ProfileConnectButton({
       return;
     }
 
+    if (isLoading) return;
     setIsLoading(true);
+    setErrorMsg(null);
     try {
       const res = await fetch("/api/connections/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ targetUserId }),
       });
+      const data = await res.json().catch(() => null);
       if (res.ok) {
-        setStatus("PENDING_SENT");
+        setStatus(data?.status === "PENDING_RECEIVED" ? "PENDING_RECEIVED" : "PENDING_SENT");
+      } else {
+        setErrorMsg(data?.error || "Could not send connection request.");
       }
     } catch (e) {
       console.error("Connect error:", e);
+      setErrorMsg("Network error. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -82,13 +89,16 @@ export default function ProfileConnectButton({
   }
 
   return (
-    <button
-      onClick={handleConnect}
-      disabled={isLoading}
-      className="flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-primary text-on-primary font-sans text-sm font-medium hover:bg-primary-hover disabled:opacity-50 transition-colors shadow-sm"
-    >
-      <UserPlus className="w-4 h-4 stroke-[2]" />
-      <span>{isLoading ? "Connecting..." : "Connect"}</span>
-    </button>
+    <div className="flex flex-col items-start gap-1">
+      <button
+        onClick={handleConnect}
+        disabled={isLoading}
+        className="flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-primary text-on-primary font-sans text-sm font-medium hover:bg-primary-hover disabled:opacity-50 transition-colors shadow-sm"
+      >
+        <UserPlus className="w-4 h-4 stroke-[2]" />
+        <span>{isLoading ? "Connecting..." : "Connect"}</span>
+      </button>
+      {errorMsg && <span className="text-[11px] text-coral">{errorMsg}</span>}
+    </div>
   );
 }

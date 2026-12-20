@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { safeParseJson, safeTrim, verifySameOrigin } from "@/lib/security";
+import { maskProfanity } from "@/lib/profanity";
 
 export const dynamic = "force-dynamic";
 
@@ -47,13 +49,20 @@ export async function GET(req: Request) {
     let userPollVotesMap: Record<string, string> = {};
     let userReactionsMap: Record<string, string[]> = {};
 
-    if (currentUser) {
+    if (currentUser && posts.length > 0) {
+      const postIds = posts.map((p) => p.id);
+      const pollIds = posts.map((p) => p.poll?.id).filter((id): id is string => Boolean(id));
+
       const [userVotes, userReactions] = await Promise.all([
-        prisma.pollVote.findMany({
-          where: { userId: currentUser.id },
-        }),
+        pollIds.length > 0
+          ? prisma.pollVote.findMany({
+              where: { userId: currentUser.id, pollId: { in: pollIds } },
+              select: { pollId: true, pollOptionId: true },
+            })
+          : Promise.resolve([]),
         prisma.postReaction.findMany({
-          where: { userId: currentUser.id },
+          where: { userId: currentUser.id, postId: { in: postIds } },
+          select: { postId: true, emojiType: true },
         }),
       ]);
 
@@ -80,11 +89,15 @@ export async function GET(req: Request) {
       };
 
       for (const r of post.reactions) {
-        if (reactionCounts[r.emojiType] !== undefined) {
+        if (r.emojiType === "LAUGH" || r.emojiType === "HAHA") {
+          reactionCounts.HAHA++;
+          reactionCounts.LAUGH++;
+        } else if (r.emojiType === "HEART" || r.emojiType === "LOVE") {
+          reactionCounts.LOVE++;
+          reactionCounts.HEART++;
+        } else if (reactionCounts[r.emojiType] !== undefined) {
           reactionCounts[r.emojiType]++;
         }
-        if (r.emojiType === "LAUGH") reactionCounts.HAHA++;
-        else if (r.emojiType === "HEART") reactionCounts.LOVE++;
       }
 
       let pollData = null;
@@ -96,14 +109,14 @@ export async function GET(req: Request) {
 
         pollData = {
           id: post.poll.id,
-          question: post.poll.question,
+          question: maskProfanity(post.poll.question).text,
           expiresAt: post.poll.expiresAt,
           isExpired: new Date() > post.poll.expiresAt,
           totalVotes: totalPollVotes,
           userSelectedOptionId: userPollVotesMap[post.poll.id] || null,
           options: post.poll.options.map((opt) => ({
             id: opt.id,
-            text: opt.text,
+            text: maskProfanity(opt.text).text,
             votesCount: opt._count.votes,
             percentage:
               totalPollVotes > 0
@@ -115,7 +128,7 @@ export async function GET(req: Request) {
 
       return {
         id: post.id,
-        content: post.content,
+        content: maskProfanity(post.content).text,
         createdAt: post.createdAt,
         isAnonymous: true,
         author: {
@@ -158,6 +171,13 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json(
+        { error: "Invalid request origin." },
+        { status: 403 }
+      );
+    }
+
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json(
@@ -166,7 +186,24 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = await req.json();
+    // Emergency pause check controlled by campus admins
+    const pausedSetting = await prisma.systemSetting.findUnique({
+      where: { key: "anon_posting_paused" },
+    });
+    if (pausedSetting?.value === "true" && currentUser.role !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Public anonymous posting is temporarily paused by campus moderators." },
+        { status: 503 }
+      );
+    }
+
+    const body = await safeParseJson<{ content?: unknown; poll?: any }>(req);
+    if (!body) {
+      return NextResponse.json(
+        { error: "Invalid request body." },
+        { status: 400 }
+      );
+    }
     const { content, poll } = body;
 
     if (!content || typeof content !== "string" || content.trim().length === 0) {
@@ -183,9 +220,21 @@ export async function POST(req: Request) {
       );
     }
 
+    const maskedPost = maskProfanity(content.trim());
+    let totalMasked = maskedPost.maskedCount;
+    const cleanContent = maskedPost.text;
+
     let pollCreateData = undefined;
     if (poll) {
-      if (!poll.question || typeof poll.question !== "string") {
+      if (typeof poll !== "object" || Array.isArray(poll)) {
+        return NextResponse.json(
+          { error: "Invalid poll format." },
+          { status: 400 }
+        );
+      }
+
+      const cleanQuestionRaw = safeTrim(poll.question, 150);
+      if (!cleanQuestionRaw) {
         return NextResponse.json(
           { error: "Poll question is required." },
           { status: 400 }
@@ -199,22 +248,31 @@ export async function POST(req: Request) {
         );
       }
 
-      const validOptions = poll.options
-        .map((opt: any) => (typeof opt === "string" ? opt.trim() : ""))
+      const validOptionsRaw = poll.options
+        .map((opt: unknown) => safeTrim(opt, 80))
         .filter((t: string) => t.length > 0);
 
-      if (validOptions.length < 2) {
+      if (validOptionsRaw.length < 2) {
         return NextResponse.json(
           { error: "Please provide at least 2 valid poll options." },
           { status: 400 }
         );
       }
 
-      const days = Number(poll.durationDays) || 7;
+      const maskedQuestion = maskProfanity(cleanQuestionRaw);
+      totalMasked += maskedQuestion.maskedCount;
+      const validOptions = validOptionsRaw.map((text: string) => {
+        const res = maskProfanity(text);
+        totalMasked += res.maskedCount;
+        return res.text;
+      });
+
+      const rawDays = Number(poll.durationDays);
+      const days = Number.isFinite(rawDays) ? Math.min(Math.max(1, Math.floor(rawDays)), 30) : 7;
       const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
 
       pollCreateData = {
-        question: poll.question.trim(),
+        question: maskedQuestion.text,
         expiresAt,
         options: {
           create: validOptions.map((text: string) => ({ text })),
@@ -225,7 +283,7 @@ export async function POST(req: Request) {
     const post = await prisma.post.create({
       data: {
         authorId: currentUser.id,
-        content: content.trim(),
+        content: cleanContent,
         isAnonymous: true,
         ...(pollCreateData && {
           poll: {
@@ -244,7 +302,11 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      message: "Anonymous post published successfully.",
+      censored: totalMasked > 0,
+      message:
+        totalMasked > 0
+          ? "Post published (inappropriate words were hidden as *******)."
+          : "Anonymous post published successfully.",
       postId: post.id,
     });
   } catch (error) {

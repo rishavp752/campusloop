@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser, generateInviteCode } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { safeParseJson, safeTrim, verifySameOrigin } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
@@ -48,59 +49,103 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+    }
+
     const currentUser = await getCurrentUser();
     if (!currentUser || currentUser.role !== "ADMIN") {
       return NextResponse.json({ error: "Unauthorized." }, { status: 403 });
     }
 
-    const body = await req.json();
-    const { action, count = 1, note = "Standard batch", inviteId } = body;
+    const body = await safeParseJson<{
+      action?: unknown;
+      count?: unknown;
+      note?: unknown;
+      inviteId?: unknown;
+    }>(req);
+    if (!body) {
+      return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+    }
+
+    const action = body.action === undefined ? "GENERATE" : body.action;
+    if (action !== "GENERATE" && action !== "REVOKE") {
+      return NextResponse.json({ error: "Unsupported action." }, { status: 400 });
+    }
 
     if (action === "REVOKE") {
-      if (!inviteId) {
+      if (typeof body.inviteId !== "string" || !body.inviteId.trim()) {
         return NextResponse.json({ error: "Invite ID required." }, { status: 400 });
       }
-      const updated = await prisma.invitationCode.update({
-        where: { id: inviteId },
-        data: { isRevoked: true },
-      });
+      const inviteId = body.inviteId.trim();
 
-      await prisma.moderationAuditLog.create({
-        data: {
-          adminId: currentUser.id,
-          action: "REVOKE_INVITE",
-          targetType: "INVITATION",
-          targetId: inviteId,
-          reason: "Admin revoked unused code",
-        },
+      const existing = await prisma.invitationCode.findUnique({ where: { id: inviteId } });
+      if (!existing) {
+        return NextResponse.json({ error: "Invitation code not found." }, { status: 404 });
+      }
+      if (existing.isUsed) {
+        return NextResponse.json({ error: "Used invitation codes cannot be revoked." }, { status: 409 });
+      }
+      if (existing.isRevoked) {
+        return NextResponse.json({ error: "Invitation code is already revoked." }, { status: 409 });
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const inv = await tx.invitationCode.update({
+          where: { id: inviteId },
+          data: { isRevoked: true },
+        });
+
+        await tx.moderationAuditLog.create({
+          data: {
+            adminId: currentUser.id,
+            action: "REVOKE_INVITE",
+            targetType: "INVITATION",
+            targetId: inviteId,
+            reason: "Admin revoked unused code",
+          },
+        });
+
+        return inv;
       });
 
       return NextResponse.json({ success: true, invitation: updated });
     }
 
     // Generate codes
-    const numToGenerate = Math.min(Math.max(1, Number(count) || 1), 20);
+    const rawCount = Number(body.count ?? 1);
+    const numToGenerate = Number.isFinite(rawCount) ? Math.min(Math.max(1, Math.floor(rawCount)), 20) : 1;
+    const cleanNote = safeTrim(body.note, 100) || "Batch invite";
     const generatedCodes: string[] = [];
 
     for (let i = 0; i < numToGenerate; i++) {
-      let code = generateInviteCode("LOOP");
-      // Ensure unique in loop
-      const exists = await prisma.invitationCode.findUnique({ where: { code } });
-      if (exists) code = generateInviteCode("LOOP");
-
-      await prisma.invitationCode.create({
-        data: {
-          code,
-          note: note?.trim() || "Batch invite",
-          createdById: currentUser.id,
-        },
-      });
-      generatedCodes.push(code);
+      let created = false;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const code = generateInviteCode("LOOP");
+        try {
+          await prisma.invitationCode.create({
+            data: {
+              code,
+              note: cleanNote,
+              createdById: currentUser.id,
+            },
+          });
+          generatedCodes.push(code);
+          created = true;
+          break;
+        } catch (err: any) {
+          if (err?.code === "P2002") continue;
+          throw err;
+        }
+      }
+      if (!created) {
+        return NextResponse.json({ error: "Failed to generate a unique invitation code." }, { status: 500 });
+      }
     }
 
     return NextResponse.json({
       success: true,
-      message: `Generated ${numToGenerate} invitation codes.`,
+      message: `Generated ${generatedCodes.length} invitation codes.`,
       codes: generatedCodes,
     });
   } catch (error) {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { safeParseJson, verifySameOrigin } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
@@ -36,20 +37,26 @@ export async function GET() {
 // PUT user settings
 export async function PUT(req: Request) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
+    }
+
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await req.json();
-    const {
-      allowAnonymousMessages,
-      allowSecretLovers,
-      notifyOnVotes,
-      notifyOnSecretLover,
-      notifyOnConnections,
-      notifyOnComments,
-    } = body;
+    const body = await safeParseJson<Record<string, unknown>>(req);
+    if (!body) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+
+    const allowAnonymousMessages = typeof body.allowAnonymousMessages === "boolean" ? body.allowAnonymousMessages : undefined;
+    const allowSecretLovers = typeof body.allowSecretLovers === "boolean" ? body.allowSecretLovers : undefined;
+    const notifyOnVotes = typeof body.notifyOnVotes === "boolean" ? body.notifyOnVotes : undefined;
+    const notifyOnSecretLover = typeof body.notifyOnSecretLover === "boolean" ? body.notifyOnSecretLover : undefined;
+    const notifyOnConnections = typeof body.notifyOnConnections === "boolean" ? body.notifyOnConnections : undefined;
+    const notifyOnComments = typeof body.notifyOnComments === "boolean" ? body.notifyOnComments : undefined;
 
     const settings = await prisma.userSettings.upsert({
       where: { userId: user.id },

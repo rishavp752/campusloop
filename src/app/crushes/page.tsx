@@ -2,11 +2,13 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { Heart, Lock, Sparkles, MessageCircle, ArrowRight, ShieldCheck, Trash2 } from "lucide-react";
+import { Heart, Lock, Sparkles, MessageCircle, ArrowRight, ShieldCheck, Trash2, AlertCircle } from "lucide-react";
 import Avatar from "@/components/ui/Avatar";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
+import { useAuth } from "@/context/AuthContext";
 
 export default function CrushesPage() {
+  const { user, isLoading: isAuthLoading } = useAuth();
   const [data, setData] = useState<{
     admirersCount: number;
     myCrushes: any[];
@@ -20,26 +22,49 @@ export default function CrushesPage() {
   });
   const [isLoading, setIsLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [requiresAuth, setRequiresAuth] = useState(false);
 
   const fetchCrushes = async () => {
+    setErrorMsg(null);
     try {
       const res = await fetch("/api/crushes");
+      if (res.status === 401) {
+        setRequiresAuth(true);
+        return;
+      }
       if (res.ok) {
-        const json = await res.json();
-        setData(json);
+        const json = await res.json().catch(() => null);
+        if (json) {
+          setRequiresAuth(false);
+          setData(json);
+        }
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setErrorMsg(err.error || "Could not load secret crushes.");
       }
     } catch (e) {
       console.error("Failed to load crushes:", e);
+      setErrorMsg("Network error. Please try again.");
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchCrushes();
-  }, []);
+    if (!isAuthLoading) {
+      if (!user) {
+        setRequiresAuth(true);
+        setIsLoading(false);
+      } else {
+        fetchCrushes();
+      }
+    }
+  }, [user, isAuthLoading]);
 
   const handleRemoveCrush = async (userId: string) => {
+    if (actionLoading) return;
+    setErrorMsg(null);
     setActionLoading(userId);
     try {
       const res = await fetch("/api/secret-lover", {
@@ -48,10 +73,14 @@ export default function CrushesPage() {
         body: JSON.stringify({ targetUserId: userId }),
       });
       if (res.ok) {
-        fetchCrushes();
+        await fetchCrushes();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setErrorMsg(err.error || "Could not remove secret crush.");
       }
     } catch (e) {
       console.error("Remove crush error:", e);
+      setErrorMsg("Network error. Please try again.");
     } finally {
       setActionLoading(null);
     }
@@ -73,10 +102,30 @@ export default function CrushesPage() {
         </p>
       </div>
 
-      {isLoading ? (
+      {errorMsg && (
+        <div className="p-3.5 rounded-xl bg-coral/10 border border-coral/30 text-coral text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {isLoading || isAuthLoading ? (
         <div className="space-y-6 animate-pulse">
           <div className="h-44 rounded-2xl bg-soft" />
           <div className="h-28 rounded-xl bg-soft/60" />
+        </div>
+      ) : requiresAuth ? (
+        <div className="rounded-2xl border border-border bg-surface-elevated p-10 text-center space-y-4">
+          <h2 className="font-display font-bold text-xl text-text">Sign in to view your crushes</h2>
+          <p className="text-sm text-muted max-w-sm mx-auto">
+            Your admirers and secret matches are private to your account.
+          </p>
+          <Link
+            href="/login"
+            className="inline-flex items-center justify-center px-6 py-2.5 rounded-full bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover transition-colors"
+          >
+            Sign In
+          </Link>
         </div>
       ) : (
         <div className="flex flex-col gap-8">

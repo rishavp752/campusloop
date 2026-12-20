@@ -61,7 +61,7 @@ export default function SecretLoverButton({
       setErrorMsg("Sign in with your CampusLoop account to send secret admiration.");
       return;
     }
-    if (isSelf) return;
+    if (isSelf || isLoading) return;
 
     setIsLoading(true);
     setErrorMsg(null);
@@ -73,7 +73,7 @@ export default function SecretLoverButton({
         body: JSON.stringify({ targetUserId }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErrorMsg(data.error || "Failed to update secret token.");
       } else {

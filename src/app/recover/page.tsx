@@ -40,7 +40,7 @@ export default function RecoverPage() {
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErrorMsg(data.error || "Recovery failed. Please check your username and recovery key.");
       } else {

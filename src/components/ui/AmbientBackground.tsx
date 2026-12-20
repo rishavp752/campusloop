@@ -7,10 +7,11 @@ export default function AmbientBackground() {
     <div
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 overflow-hidden z-0 select-none"
+      style={{ contain: "strict" }}
     >
       {/* Subtle architectural hairline grid */}
       <div
-        className="absolute inset-0 opacity-[0.045] dark:opacity-[0.05]"
+        className="absolute inset-0 opacity-[0.025] dark:opacity-[0.05]"
         style={{
           backgroundImage:
             "linear-gradient(to right, var(--primary) 1px, transparent 1px), linear-gradient(to bottom, var(--primary) 1px, transparent 1px)",
@@ -22,30 +23,21 @@ export default function AmbientBackground() {
         }}
       />
 
-      {/* Top atmospheric cobalt studio wash (richer in Day mode, sleek in Night mode) */}
+      {/* DAY MODE: Luminous airy pastel sky-cyan, soft blush-peach & mint frosted washes (zero GPU blur) */}
       <div
-        className="absolute -top-44 left-1/2 -translate-x-1/2 w-[1000px] h-[460px] rounded-full opacity-[0.16] dark:opacity-[0.14] blur-[110px]"
+        className="absolute inset-0 dark:hidden"
         style={{
           background:
-            "radial-gradient(circle, var(--primary) 0%, transparent 72%)",
+            "radial-gradient(ellipse 68% 58% at 16% 18%, rgba(162, 224, 248, 0.42) 0%, transparent 66%), radial-gradient(ellipse 60% 56% at 84% 48%, rgba(252, 212, 210, 0.34) 0%, transparent 64%), radial-gradient(ellipse 52% 48% at 92% 8%, rgba(186, 242, 228, 0.34) 0%, transparent 62%), radial-gradient(ellipse 58% 45% at 24% 88%, rgba(214, 238, 252, 0.38) 0%, transparent 66%)",
         }}
       />
 
-      {/* Soft left sky wash (Day freshness) */}
+      {/* NIGHT MODE: Untouched original dark radial washes */}
       <div
-        className="absolute top-[18%] -left-40 w-[520px] h-[520px] rounded-full opacity-[0.12] dark:opacity-[0.06] blur-[120px]"
+        className="absolute inset-0 hidden dark:block opacity-80"
         style={{
           background:
-            "radial-gradient(circle, #38BDF8 0%, transparent 70%)",
-        }}
-      />
-
-      {/* Subtle warm coral accent wash on right */}
-      <div
-        className="absolute top-[34%] -right-40 w-[480px] h-[480px] rounded-full opacity-[0.09] dark:opacity-[0.06] blur-[120px]"
-        style={{
-          background:
-            "radial-gradient(circle, var(--coral) 0%, transparent 72%)",
+            "radial-gradient(ellipse 75% 42% at 50% -6%, rgba(var(--primary-rgb), 0.14) 0%, transparent 70%), radial-gradient(circle 420px at 4% 26%, rgba(56, 189, 248, 0.09) 0%, transparent 72%), radial-gradient(circle 400px at 96% 42%, rgba(var(--coral-rgb), 0.07) 0%, transparent 72%)",
         }}
       />
     </div>

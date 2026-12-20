@@ -20,33 +20,43 @@ export default function LeaderboardPage() {
   const [timeframe, setTimeframe] = useState("overall");
   const [selectedCollege, setSelectedCollege] = useState("");
   const [selectedDept, setSelectedDept] = useState("");
-
-  const fetchLeaderboard = async () => {
-    setIsLoading(true);
-    try {
-      const params = new URLSearchParams();
-      params.set("timeframe", timeframe === "dept" ? "overall" : timeframe);
-      if (selectedCollege) {
-        params.set("college", selectedCollege);
-      }
-      if (timeframe === "dept" && selectedDept) {
-        params.set("department", selectedDept);
-      }
-
-      const res = await fetch(`/api/leaderboard?${params.toString()}`);
-      const data = await res.json();
-      if (res.ok) {
-        setLeaderboard(data.leaderboard || []);
-      }
-    } catch (e) {
-      console.error("Leaderboard fetch error:", e);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchLeaderboard();
+    const controller = new AbortController();
+    const run = async () => {
+      setIsLoading(true);
+      setErrorMsg(null);
+      try {
+        const params = new URLSearchParams();
+        params.set("timeframe", timeframe === "dept" ? "overall" : timeframe);
+        if (selectedCollege) {
+          params.set("college", selectedCollege);
+        }
+        if (timeframe === "dept" && selectedDept) {
+          params.set("department", selectedDept);
+        }
+
+        const res = await fetch(`/api/leaderboard?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          setLeaderboard(data.leaderboard || []);
+        } else {
+          setErrorMsg(data.error || "Could not load leaderboard.");
+        }
+      } catch (e: any) {
+        if (e?.name !== "AbortError") {
+          console.error("Leaderboard fetch error:", e);
+          setErrorMsg("Network error loading leaderboard.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false);
+      }
+    };
+    run();
+    return () => controller.abort();
   }, [timeframe, selectedCollege, selectedDept]);
 
   return (
@@ -128,6 +138,12 @@ export default function LeaderboardPage() {
           </select>
         )}
       </div>
+
+      {errorMsg && (
+        <div className="p-3.5 rounded-xl bg-coral/10 border border-coral/30 text-coral text-xs">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Leaderboard List */}
       {isLoading ? (

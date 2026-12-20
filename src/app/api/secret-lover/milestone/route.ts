@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getEligibleMilestone, getCurrentMilestoneTier } from "@/lib/admirer-milestones";
+import { safeParseJson, verifySameOrigin } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
@@ -36,15 +37,22 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
+    }
+
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await req.json();
+    const body = await safeParseJson<{ milestone?: unknown }>(req);
+    if (!body) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
     const { milestone } = body;
 
-    if (typeof milestone !== "number" || milestone <= 0) {
+    if (typeof milestone !== "number" || !Number.isInteger(milestone) || milestone <= 0) {
       return NextResponse.json({ error: "Invalid milestone number" }, { status: 400 });
     }
 
@@ -55,6 +63,11 @@ export async function POST(req: Request) {
 
     if (count < milestone) {
       return NextResponse.json({ error: "Milestone not yet achieved" }, { status: 400 });
+    }
+
+    const currentAcknowledged = user.lastAcknowledgedAdmirerMilestone || 0;
+    if (milestone <= currentAcknowledged) {
+      return NextResponse.json({ success: true, acknowledged: currentAcknowledged });
     }
 
     await prisma.user.update({

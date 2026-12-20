@@ -2,9 +2,14 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { calculateRating } from "@/lib/utils";
+import { safeParseJson, verifySameOrigin } from "@/lib/security";
 
 export async function POST(req: Request) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+    }
+
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json(
@@ -13,8 +18,18 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = await req.json();
-    const { targetUserId, targetUsername, type } = body;
+    const body = await safeParseJson<{
+      targetUserId?: unknown;
+      targetUsername?: unknown;
+      type?: unknown;
+    }>(req);
+    if (!body) {
+      return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+    }
+
+    const targetUserId = typeof body.targetUserId === "string" ? body.targetUserId.trim() : "";
+    const targetUsername = typeof body.targetUsername === "string" ? body.targetUsername.trim().toLowerCase() : "";
+    const type = body.type;
 
     if (!type || (type !== "GREEN" && type !== "RED")) {
       return NextResponse.json(
@@ -23,14 +38,16 @@ export async function POST(req: Request) {
       );
     }
 
+    if (!targetUserId && !targetUsername) {
+      return NextResponse.json({ error: "Target student is required." }, { status: 400 });
+    }
+
     // Find target user
     const targetUser = await prisma.user.findFirst({
-      where: targetUserId
-        ? { id: targetUserId }
-        : { username: targetUsername?.toLowerCase() },
+      where: targetUserId ? { id: targetUserId } : { username: targetUsername },
     });
 
-    if (!targetUser) {
+    if (!targetUser || targetUser.status === "SUSPENDED") {
       return NextResponse.json({ error: "Target student not found." }, { status: 404 });
     }
 
@@ -39,6 +56,22 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: "You cannot give a flag to your own profile." },
         { status: 400 }
+      );
+    }
+
+    // Check if blocked either way
+    const block = await prisma.block.findFirst({
+      where: {
+        OR: [
+          { blockerId: currentUser.id, blockedId: targetUser.id },
+          { blockerId: targetUser.id, blockedId: currentUser.id },
+        ],
+      },
+    });
+    if (block) {
+      return NextResponse.json(
+        { error: "Unable to vote on this student's profile." },
+        { status: 403 }
       );
     }
 
@@ -57,7 +90,7 @@ export async function POST(req: Request) {
     if (existingVote) {
       if (existingVote.type === type) {
         // Toggle OFF (unvote)
-        await prisma.vote.delete({
+        await prisma.vote.deleteMany({
           where: { id: existingVote.id },
         });
         userVote = null;
@@ -70,47 +103,60 @@ export async function POST(req: Request) {
         userVote = type;
       }
     } else {
-      // Create new vote
-      await prisma.vote.create({
-        data: {
-          voterId: currentUser.id,
-          targetUserId: targetUser.id,
-          type,
-        },
-      });
+      // Create new vote (handle concurrent double-click)
+      let created = false;
+      try {
+        await prisma.vote.create({
+          data: {
+            voterId: currentUser.id,
+            targetUserId: targetUser.id,
+            type,
+          },
+        });
+        created = true;
+      } catch (err: any) {
+        if (err?.code === "P2002") {
+          await prisma.vote.updateMany({
+            where: { voterId: currentUser.id, targetUserId: targetUser.id },
+            data: { type },
+          });
+        } else {
+          throw err;
+        }
+      }
       userVote = type;
 
       // Create anonymous notification for target user
-      if (type === "GREEN") {
-        await prisma.notification.create({
-          data: {
-            userId: targetUser.id,
-            type: "GREEN_FLAG",
-            title: "New Green Flag! 💚",
-            message: "Someone on campus gave you a Green Flag! Your campus score is rising.",
-            link: `/u/${targetUser.username}`,
-          },
-        });
-      } else {
-        await prisma.notification.create({
-          data: {
-            userId: targetUser.id,
-            type: "RED_FLAG",
-            title: "New Red Flag 🚩",
-            message: "Someone on campus gave you a Red Flag.",
-            link: `/u/${targetUser.username}`,
-          },
-        });
+      if (created) {
+        if (type === "GREEN") {
+          await prisma.notification.create({
+            data: {
+              userId: targetUser.id,
+              type: "GREEN_FLAG",
+              title: "New Green Flag! 💚",
+              message: "Someone on campus gave you a Green Flag! Your campus score is rising.",
+              link: `/u/${targetUser.username}`,
+            },
+          });
+        } else {
+          await prisma.notification.create({
+            data: {
+              userId: targetUser.id,
+              type: "RED_FLAG",
+              title: "New Red Flag 🚩",
+              message: "Someone on campus gave you a Red Flag.",
+              link: `/u/${targetUser.username}`,
+            },
+          });
+        }
       }
     }
 
     // Calculate updated counts
-    const greenCount = await prisma.vote.count({
-      where: { targetUserId: targetUser.id, type: "GREEN" },
-    });
-    const redCount = await prisma.vote.count({
-      where: { targetUserId: targetUser.id, type: "RED" },
-    });
+    const [greenCount, redCount] = await Promise.all([
+      prisma.vote.count({ where: { targetUserId: targetUser.id, type: "GREEN" } }),
+      prisma.vote.count({ where: { targetUserId: targetUser.id, type: "RED" } }),
+    ]);
 
     const rating = calculateRating(greenCount, redCount);
 

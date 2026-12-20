@@ -6,7 +6,7 @@ import PostCard, { PostItem } from "@/components/posts/PostCard";
 import CreatePostModal from "@/components/posts/CreatePostModal";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { BarChart2 } from "lucide-react";
+import { BarChart2, AlertCircle } from "lucide-react";
 
 const TABS = [
   { id: "latest", label: "Latest" },
@@ -29,17 +29,22 @@ export default function AnonymousFeedPage() {
 
   const [inlineContent, setInlineContent] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
   const fetchPosts = async () => {
     setIsLoading(true);
     try {
       const res = await fetch(`/api/posts?tab=${tab}`);
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setPosts(data.posts || []);
+      } else {
+        setErrorMsg(data.error || "Could not load campus buzz posts.");
       }
     } catch (e) {
       console.error("Posts fetch error:", e);
+      setErrorMsg("Network error loading posts. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -53,6 +58,8 @@ export default function AnonymousFeedPage() {
     e.preventDefault();
     if (!inlineContent.trim() || isSubmitting) return;
 
+    setErrorMsg(null);
+    setNoticeMsg(null);
     setIsSubmitting(true);
     try {
       const res = await fetch("/api/posts", {
@@ -60,15 +67,30 @@ export default function AnonymousFeedPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: `[${inlineTag}] ${inlineContent.trim()}` }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setInlineContent("");
+        if (data.censored) {
+          setNoticeMsg("Post published! Inappropriate words were replaced with *******.");
+          setTimeout(() => setNoticeMsg(null), 5000);
+        }
         fetchPosts();
+      } else {
+        setErrorMsg(data.error || "Failed to publish post.");
       }
     } catch {
+      setErrorMsg("Network error. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const filteredPosts = posts.filter((p) => {
+    if (categoryFilter === "all") return true;
+    const match = p.content.match(/^\[(confession|hot take|question|crush)\]/i);
+    if (!match) return categoryFilter === "confession";
+    return match[1].toLowerCase() === categoryFilter;
+  });
 
   return (
     <div className="max-w-2xl mx-auto px-6 py-10 md:py-14 flex flex-col gap-7">
@@ -85,7 +107,7 @@ export default function AnonymousFeedPage() {
           Campus Buzz
         </h1>
         <p className="text-sm text-muted mt-2 leading-relaxed">
-          Candid discussions, student polls, and honest campus updates. Author identities remain completely hidden.
+          Candid discussions, student polls, and honest campus updates. Identities stay hidden—vulgar words are automatically masked as *******.
         </p>
       </motion.div>
 
@@ -112,20 +134,40 @@ export default function AnonymousFeedPage() {
 
             <textarea
               value={inlineContent}
-              onChange={(e) => setInlineContent(e.target.value)}
+              maxLength={2000}
+              onChange={(e) => {
+                setInlineContent(e.target.value);
+                if (errorMsg) setErrorMsg(null);
+              }}
               placeholder={`Share an anonymous ${inlineTag} with campus...`}
               rows={2}
               className="w-full bg-transparent border-none text-sm text-input-text placeholder:text-input-placeholder focus:outline-none resize-none"
             />
+            {errorMsg && (
+              <div className="mb-2 flex items-center gap-1.5 text-xs text-coral">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+            {noticeMsg && (
+              <div className="mb-2 text-xs text-primary font-medium">
+                {noticeMsg}
+              </div>
+            )}
             <div className="flex items-center justify-between pt-3 border-t border-border">
-              <button
-                type="button"
-                onClick={() => setIsCreateOpen(true)}
-                className="flex items-center gap-1.5 text-xs font-medium text-muted hover:text-primary transition-colors"
-              >
-                <BarChart2 className="w-4 h-4 stroke-[1.8]" />
-                <span>Attach a poll</span>
-              </button>
+              <div className="flex items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateOpen(true)}
+                  className="flex items-center gap-1.5 text-xs font-medium text-muted hover:text-primary transition-colors"
+                >
+                  <BarChart2 className="w-4 h-4 stroke-[1.8]" />
+                  <span>Attach a poll</span>
+                </button>
+                <span className="text-[11px] text-muted tabular-nums">
+                  {inlineContent.length}/2000
+                </span>
+              </div>
 
               <button
                 type="submit"
@@ -213,27 +255,31 @@ export default function AnonymousFeedPage() {
             </div>
           ))}
         </div>
-      ) : posts.length === 0 ? (
+      ) : filteredPosts.length === 0 ? (
         <div className="py-20 text-center text-muted border border-border rounded-xl bg-surface-elevated">
           <p className="font-display font-medium text-base text-text">
-            No anonymous threads yet.
+            {posts.length === 0 ? "No anonymous threads yet." : `No ${categoryFilter} posts yet.`}
           </p>
           <p className="text-xs text-muted mt-1">
-            Be the first to share a note or start a campus poll.
+            {posts.length === 0
+              ? "Be the first to share a note or start a campus poll."
+              : "Try switching filters or be the first to share one."}
           </p>
+          {categoryFilter !== "all" && (
+            <button
+              type="button"
+              onClick={() => setCategoryFilter("all")}
+              className="mt-4 px-4 py-2 rounded-lg border border-border text-xs font-medium text-text hover:bg-soft transition-colors"
+            >
+              Show All Buzz
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex flex-col pt-2">
-          {posts
-            .filter((p) => {
-              if (categoryFilter === "all") return true;
-              const match = p.content.match(/^\[(confession|hot take|question|crush)\]/i);
-              if (!match) return categoryFilter === "confession";
-              return match[1].toLowerCase() === categoryFilter;
-            })
-            .map((post) => (
-              <PostCard key={post.id} post={post} />
-            ))}
+          {filteredPosts.map((post) => (
+            <PostCard key={post.id} post={post} />
+          ))}
         </div>
       )}
 

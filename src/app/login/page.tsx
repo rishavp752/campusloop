@@ -17,7 +17,7 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim() || !password) return;
+    if (isLoading || !username.trim() || !password) return;
 
     setIsLoading(true);
     setErrorMsg(null);
@@ -33,7 +33,7 @@ export default function LoginPage() {
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErrorMsg(data.error || "Login failed. Please check credentials.");
       } else {

@@ -72,11 +72,19 @@ export default function PostCard({ post }: { post: PostItem }) {
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const pendingReactionsRef = React.useRef<Set<string>>(new Set());
+
   const handleReaction = async (type: string) => {
     if (!user) {
       setErrorMessage("Please sign in to react to posts.");
       return;
     }
+    if (pendingReactionsRef.current.has(type)) return;
+    pendingReactionsRef.current.add(type);
+
+    setErrorMessage(null);
+    const prevUserReactions = userReactions;
+    const prevReactions = reactions;
 
     const isCurrentActive = userReactions.includes(type);
     const updatedUserReactions = isCurrentActive
@@ -90,14 +98,30 @@ export default function PostCard({ post }: { post: PostItem }) {
     setReactions((prev) => ({ ...prev, [type]: updatedCount }));
 
     try {
-      await fetch(`/api/posts/${post.id}/react`, {
+      const res = await fetch(`/api/posts/${post.id}/react`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type }),
+        body: JSON.stringify({ type, emojiType: type }),
       });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setUserReactions(prevUserReactions);
+        setReactions(prevReactions);
+        setErrorMessage(data?.error || "Could not update reaction.");
+        return;
+      }
+      if (data?.reactionCounts) {
+        setReactions(data.reactionCounts);
+      }
+      if (Array.isArray(data?.userReactions)) {
+        setUserReactions(data.userReactions);
+      }
     } catch {
-      setUserReactions(userReactions);
-      setReactions(reactions);
+      setUserReactions(prevUserReactions);
+      setReactions(prevReactions);
+      setErrorMessage("Network error while updating reaction.");
+    } finally {
+      pendingReactionsRef.current.delete(type);
     }
   };
 
@@ -106,18 +130,32 @@ export default function PostCard({ post }: { post: PostItem }) {
       setErrorMessage("Please sign in to participate in campus polls.");
       return;
     }
-    if (!poll || poll.isExpired || poll.userSelectedOptionId) return;
+    if (!poll || poll.isExpired || poll.userSelectedOptionId === optionId || isVotingPoll) return;
 
+    setErrorMessage(null);
     setIsVotingPoll(true);
     try {
       const res = await fetch(`/api/posts/${post.id}/poll-vote`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ optionId }),
+        body: JSON.stringify({ optionId, pollOptionId: optionId }),
       });
-      const data = await res.json();
-      if (res.ok && data.poll) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.poll) {
         setPoll(data.poll);
+      } else if (res.ok && data?.options) {
+        setPoll((prev) =>
+          prev
+            ? {
+                ...prev,
+                totalVotes: data.totalVotes ?? prev.totalVotes,
+                userSelectedOptionId: data.selectedOptionId ?? optionId,
+                options: data.options,
+              }
+            : prev
+        );
+      } else {
+        setErrorMessage(data?.error || "Failed to cast poll vote.");
       }
     } catch {
       setErrorMessage("Failed to cast poll vote.");
@@ -133,13 +171,17 @@ export default function PostCard({ post }: { post: PostItem }) {
     }
     setShowComments(true);
     setIsLoadingComments(true);
+    setErrorMessage(null);
     try {
       const res = await fetch(`/api/posts/${post.id}/comments`);
-      const data = await res.json();
-      if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
         setComments(data.comments || []);
+      } else {
+        setErrorMessage(data?.error || "Failed to load replies.");
       }
     } catch {
+      setErrorMessage("Failed to load replies.");
     } finally {
       setIsLoadingComments(false);
     }
@@ -151,8 +193,9 @@ export default function PostCard({ post }: { post: PostItem }) {
       setErrorMessage("Please sign in to comment.");
       return;
     }
-    if (!commentInput.trim()) return;
+    if (!commentInput.trim() || isSubmittingComment) return;
 
+    setErrorMessage(null);
     setIsSubmittingComment(true);
     try {
       const res = await fetch(`/api/posts/${post.id}/comments`, {
@@ -160,11 +203,13 @@ export default function PostCard({ post }: { post: PostItem }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: commentInput.trim() }),
       });
-      const data = await res.json();
-      if (res.ok && data.comment) {
-        setComments((prev) => [data.comment, ...prev]);
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.comment) {
+        setComments((prev) => [...prev, data.comment]);
         setCommentsCount((prev) => prev + 1);
         setCommentInput("");
+      } else {
+        setErrorMessage(data?.error || "Could not submit comment.");
       }
     } catch {
       setErrorMessage("Could not submit comment.");
@@ -330,6 +375,7 @@ export default function PostCard({ post }: { post: PostItem }) {
                   type="text"
                   value={commentInput}
                   onChange={(e) => setCommentInput(e.target.value)}
+                  maxLength={1000}
                   placeholder="Add a reply..."
                   className="flex-1 bg-input-bg border border-input-border rounded-lg px-3.5 py-2 text-sm text-input-text placeholder:text-input-placeholder focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition"
                 />

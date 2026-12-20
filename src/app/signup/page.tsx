@@ -48,6 +48,7 @@ export default function SignUpPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setErrorMsg(null);
 
     if (!formData.acceptTerms) {
@@ -87,7 +88,7 @@ export default function SignUpPage() {
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErrorMsg(data.error || "Failed to create account.");
       } else {
@@ -107,9 +108,13 @@ export default function SignUpPage() {
 
   const copyToClipboard = () => {
     if (!createdAccount) return;
-    navigator.clipboard.writeText(createdAccount.recoveryKey);
-    setHasCopied(true);
-    setTimeout(() => setHasCopied(false), 2000);
+    navigator.clipboard
+      .writeText(createdAccount.recoveryKey)
+      .then(() => {
+        setHasCopied(true);
+        setTimeout(() => setHasCopied(false), 2000);
+      })
+      .catch(() => {});
   };
 
   const downloadKeyFile = () => {
@@ -255,8 +260,12 @@ and this recovery key, account restoration is impossible.
             <input
               type="text"
               required
+              maxLength={20}
               value={formData.username}
-              onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+              onChange={(e) => {
+                setFormData({ ...formData, username: e.target.value });
+                if (errorMsg) setErrorMsg(null);
+              }}
               placeholder="aarav_iit"
               className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] pl-9 pr-4 py-3 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition"
             />
@@ -349,34 +358,45 @@ and this recovery key, account restoration is impossible.
         </div>
 
         {/* Password & Confirm */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="text-xs font-medium text-muted block mb-1.5">
-              Password
-            </label>
-            <input
-              type="password"
-              required
-              value={formData.password}
-              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-              placeholder="••••••••"
-              className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-3 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition"
-            />
-          </div>
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-medium text-muted block mb-1.5">
+                Password
+              </label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={formData.password}
+                onChange={(e) => {
+                  setFormData({ ...formData, password: e.target.value });
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                placeholder="••••••••"
+                className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-3 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition"
+              />
+            </div>
 
-          <div>
-            <label className="text-xs font-medium text-muted block mb-1.5">
-              Confirm Password
-            </label>
-            <input
-              type="password"
-              required
-              value={formData.confirmPassword}
-              onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
-              placeholder="••••••••"
-              className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-3 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition"
-            />
+            <div>
+              <label className="text-xs font-medium text-muted block mb-1.5">
+                Confirm Password
+              </label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={formData.confirmPassword}
+                onChange={(e) => {
+                  setFormData({ ...formData, confirmPassword: e.target.value });
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                placeholder="••••••••"
+                className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-3 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition"
+              />
+            </div>
           </div>
+          <p className="text-[11px] text-muted/70">Minimum 8 characters.</p>
         </div>
 
         {/* Public Visibility Notice Checkbox */}

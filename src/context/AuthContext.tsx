@@ -36,6 +36,7 @@ interface AuthContextType {
     unreadNotifications: number;
     unreadMessages: number;
     pendingRequests: number;
+    pendingGroupInvites?: number;
   };
   setUserDirect: (u: UserProfileData | null) => void;
   refreshUser: () => Promise<void>;
@@ -45,7 +46,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType>({
   user: null,
   isLoading: true,
-  counts: { unreadNotifications: 0, unreadMessages: 0, pendingRequests: 0 },
+  counts: { unreadNotifications: 0, unreadMessages: 0, pendingRequests: 0, pendingGroupInvites: 0 },
   setUserDirect: () => {},
   refreshUser: async () => {},
   logout: async () => {},
@@ -53,10 +54,16 @@ const AuthContext = createContext<AuthContextType>({
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfileData | null>(null);
-  const [counts, setCounts] = useState({
+  const [counts, setCounts] = useState<{
+    unreadNotifications: number;
+    unreadMessages: number;
+    pendingRequests: number;
+    pendingGroupInvites?: number;
+  }>({
     unreadNotifications: 0,
     unreadMessages: 0,
     pendingRequests: 0,
+    pendingGroupInvites: 0,
   });
   const [isLoading, setIsLoading] = useState(true);
 
@@ -65,17 +72,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch("/api/auth/me", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
-        setUser(data.user);
+        setUser(data.user ?? null);
         if (data.counts) {
           setCounts(data.counts);
         } else {
           setCounts({ unreadNotifications: 0, unreadMessages: 0, pendingRequests: 0 });
         }
-      } else {
+      } else if (res.status === 401) {
         setUser(null);
+        setCounts({ unreadNotifications: 0, unreadMessages: 0, pendingRequests: 0 });
       }
     } catch {
-      setUser(null);
+      // Keep current session state on transient offline/network glitches
     } finally {
       setIsLoading(false);
     }
@@ -94,10 +102,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(interval);
   }, [user, refreshUser]);
 
-  const setUserDirect = useCallback((u: UserProfileData | null) => {
-    setUser(u);
-    setIsLoading(false);
-  }, []);
+  const setUserDirect = useCallback(
+    (u: UserProfileData | null) => {
+      setUser(u);
+      setIsLoading(false);
+      if (u) {
+        void refreshUser();
+      } else {
+        setCounts({ unreadNotifications: 0, unreadMessages: 0, pendingRequests: 0 });
+      }
+    },
+    [refreshUser]
+  );
 
   const logout = async () => {
     try {

@@ -207,6 +207,7 @@ export default function LandingShowcase({
             </p>
             <div className="flex items-center gap-4 flex-wrap">
               <Link
+                prefetch={false}
                 href="/signup"
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0"
               >
@@ -214,6 +215,7 @@ export default function LandingShowcase({
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
+                prefetch={false}
                 href="/explore"
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-text hover:text-primary transition-colors whitespace-nowrap shrink-0"
               >
@@ -670,6 +672,7 @@ export default function LandingShowcase({
 
             <div className="flex flex-wrap items-center gap-4">
               <Link
+                prefetch={false}
                 href="/race"
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-primary text-on-primary text-sm font-semibold hover:bg-primary-hover transition-colors whitespace-nowrap"
               >
@@ -708,6 +711,7 @@ export default function LandingShowcase({
               </h2>
             </div>
             <Link
+              prefetch={false}
               href="/explore"
               className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1 whitespace-nowrap"
             >
@@ -752,6 +756,7 @@ export default function LandingShowcase({
 
           <div className="flex items-center gap-4 shrink-0">
             <Link
+              prefetch={false}
               href="/signup"
               className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover transition-colors whitespace-nowrap"
             >
@@ -766,13 +771,13 @@ export default function LandingShowcase({
             © {new Date().getFullYear()} CampusLoop · Independently operated for students across colleges &amp; universities.
           </p>
           <div className="flex items-center gap-6">
-            <Link href="/community-guidelines" className="hover:text-text transition-colors">
+            <Link prefetch={false} href="/community-guidelines" className="hover:text-text transition-colors">
               Guidelines
             </Link>
-            <Link href="/privacy" className="hover:text-text transition-colors">
+            <Link prefetch={false} href="/privacy" className="hover:text-text transition-colors">
               Privacy
             </Link>
-            <Link href="/terms" className="hover:text-text transition-colors">
+            <Link prefetch={false} href="/terms" className="hover:text-text transition-colors">
               Terms
             </Link>
           </div>

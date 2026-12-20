@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { safeParseJson, verifySameOrigin } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,9 @@ export async function GET(
     }
 
     const { conversationId } = params;
+    if (!conversationId || typeof conversationId !== "string") {
+      return NextResponse.json({ error: "Invalid conversation ID" }, { status: 400 });
+    }
 
     const convo = await prisma.anonymousConversation.findUnique({
       where: { id: conversationId },
@@ -79,7 +83,7 @@ export async function GET(
           id: "anonymous",
           username: convo.senderAlias,
           displayName: convo.senderAlias,
-          avatarUrl: `https://api.dicebear.com/7.x/bottts/svg?seed=${convo.id}`,
+          avatarUrl: null,
           department: "Anonymous Student",
           isAnonymous: true,
         };
@@ -119,20 +123,33 @@ export async function POST(
   { params }: { params: { conversationId: string } }
 ) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Invalid request origin" }, { status: 403 });
+    }
+
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const { conversationId } = params;
-    const body = await req.json();
+    if (!conversationId || typeof conversationId !== "string") {
+      return NextResponse.json({ error: "Invalid conversation ID" }, { status: 400 });
+    }
+
+    const body = await safeParseJson<{ content?: unknown }>(req);
+    if (!body) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+
     const { content } = body;
 
     if (!content || typeof content !== "string" || !content.trim()) {
       return NextResponse.json({ error: "Message content cannot be empty" }, { status: 400 });
     }
 
-    if (content.trim().length > 1000) {
+    const trimmedContent = content.trim();
+    if (trimmedContent.length > 1000) {
       return NextResponse.json({ error: "Message is too long (max 1000 characters)" }, { status: 400 });
     }
 
@@ -158,48 +175,70 @@ export async function POST(
       );
     }
 
-    // Enforce initial 2-message limit strictly server-side unless unlocked!
-    if (!convo.isUnlocked) {
-      if (isInitiator && convo.senderMessageCount >= 2) {
-        return NextResponse.json(
-          {
-            error:
-              "Initial message limit reached (2/2). Both participants must agree to continue before sending more messages.",
-          },
-          { status: 403 }
-        );
-      }
-
-      if (isRecipient && convo.recipientMessageCount >= 2) {
-        return NextResponse.json(
-          {
-            error:
-              "Initial message limit reached (2/2). Both participants must agree to continue before sending more messages.",
-          },
-          { status: 403 }
-        );
-      }
-    }
-
-    // Create message and increment count
     const targetUserId = isInitiator ? convo.recipientId : convo.senderId;
 
+    // Check target status and both anonymous & regular blocks
+    const [targetUser, isAnonBlocked, isUserBlocked] = await Promise.all([
+      prisma.user.findUnique({ where: { id: targetUserId }, select: { status: true } }),
+      prisma.anonymousBlock.findFirst({
+        where: {
+          OR: [
+            { blockerId: targetUserId, blockedId: user.id },
+            { blockerId: user.id, blockedId: targetUserId },
+          ],
+        },
+      }),
+      prisma.block.findFirst({
+        where: {
+          OR: [
+            { blockerId: targetUserId, blockedId: user.id },
+            { blockerId: user.id, blockedId: targetUserId },
+          ],
+        },
+      }),
+    ]);
+
+    if (!targetUser || targetUser.status === "SUSPENDED") {
+      return NextResponse.json(
+        { error: "This conversation is no longer available." },
+        { status: 403 }
+      );
+    }
+
+    if (isAnonBlocked || isUserBlocked) {
+      return NextResponse.json(
+        { error: "Unable to send messages in this conversation." },
+        { status: 403 }
+      );
+    }
+
+    // Atomically enforce initial 2-message limit server-side unless unlocked!
     const newMsg = await prisma.$transaction(async (tx) => {
+      const reserved = await tx.anonymousConversation.updateMany({
+        where: {
+          id: convo.id,
+          status: "ACTIVE",
+          OR: isInitiator
+            ? [{ isUnlocked: true }, { senderMessageCount: { lt: 2 } }]
+            : [{ isUnlocked: true }, { recipientMessageCount: { lt: 2 } }],
+        },
+        data: {
+          senderMessageCount: isInitiator ? { increment: 1 } : undefined,
+          recipientMessageCount: isRecipient ? { increment: 1 } : undefined,
+          updatedAt: new Date(),
+        },
+      });
+
+      if (reserved.count === 0) {
+        return null;
+      }
+
       const msg = await tx.anonymousMessage.create({
         data: {
           conversationId: convo.id,
           senderId: user.id,
           isFromInitiator: isInitiator,
-          content: content.trim(),
-        },
-      });
-
-      await tx.anonymousConversation.update({
-        where: { id: convo.id },
-        data: {
-          senderMessageCount: isInitiator ? { increment: 1 } : undefined,
-          recipientMessageCount: isRecipient ? { increment: 1 } : undefined,
-          updatedAt: new Date(),
+          content: trimmedContent,
         },
       });
 
@@ -210,14 +249,24 @@ export async function POST(
           type: "ANONYMOUS_MESSAGE",
           title: isInitiator ? "New Anonymous Message 🤫" : "Reply from Anonymous Conversation 💬",
           message: isInitiator
-            ? `New anonymous message: "${content.trim().slice(0, 50)}..."`
-            : `Someone replied to your anonymous conversation: "${content.trim().slice(0, 50)}..."`,
+            ? `New anonymous message: "${trimmedContent.slice(0, 50)}..."`
+            : `Someone replied to your anonymous conversation: "${trimmedContent.slice(0, 50)}..."`,
           link: "/messages?tab=anonymous",
         },
       });
 
       return msg;
     });
+
+    if (!newMsg) {
+      return NextResponse.json(
+        {
+          error:
+            "Initial message limit reached (2/2). Both participants must agree to continue before sending more messages.",
+        },
+        { status: 403 }
+      );
+    }
 
     return NextResponse.json({
       success: true,

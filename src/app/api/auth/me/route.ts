@@ -13,23 +13,27 @@ export async function GET() {
     );
   }
 
-  const [unreadNotifications, unreadMessages, pendingRequests] = await Promise.all([
-    prisma.notification.count({
-      where: { userId: user.id, isRead: false },
-    }),
-    prisma.message.count({
-      where: {
-        isRead: false,
-        senderId: { not: user.id },
-        conversation: {
-          OR: [{ userAId: user.id }, { userBId: user.id }],
+  const [unreadNotifications, unreadMessages, pendingRequests, pendingGroupInvites] =
+    await Promise.all([
+      prisma.notification.count({
+        where: { userId: user.id, isRead: false },
+      }),
+      prisma.message.count({
+        where: {
+          isRead: false,
+          senderId: { not: user.id },
+          conversation: {
+            OR: [{ userAId: user.id }, { userBId: user.id }],
+          },
         },
-      },
-    }),
-    prisma.connectionRequest.count({
-      where: { receiverId: user.id, status: "PENDING" },
-    }),
-  ]);
+      }),
+      prisma.connectionRequest.count({
+        where: { receiverId: user.id, status: "PENDING" },
+      }),
+      prisma.groupInvitation.count({
+        where: { inviteeId: user.id, status: "PENDING" },
+      }),
+    ]);
 
   return NextResponse.json(
     {
@@ -47,6 +51,7 @@ export async function GET() {
         unreadNotifications,
         unreadMessages,
         pendingRequests,
+        pendingGroupInvites,
       },
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } }

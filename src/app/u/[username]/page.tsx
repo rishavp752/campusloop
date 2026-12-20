@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { calculateRating, formatRelativeTime } from "@/lib/utils";
+import { sanitizeHttpUrl } from "@/lib/security";
 import FlagVotingCard from "@/components/voting/FlagVotingCard";
 import SecretLoverButton from "@/components/voting/SecretLoverButton";
 import Avatar from "@/components/ui/Avatar";
@@ -133,8 +134,20 @@ export default async function UserProfilePage({
     skills = JSON.parse(user.profile?.skills || "[]");
   } catch {}
   try {
-    socials = JSON.parse(user.profile?.socialLinks || "{}");
+    const rawSocials = JSON.parse(user.profile?.socialLinks || "{}");
+    if (rawSocials && typeof rawSocials === "object" && !Array.isArray(rawSocials)) {
+      for (const key of ["github", "linkedin", "instagram", "twitter"]) {
+        const clean = sanitizeHttpUrl(rawSocials[key]);
+        if (clean) socials[key] = clean;
+      }
+    }
   } catch {}
+
+  const showDept = user.profile?.showDepartment ?? true;
+  const showYear = user.profile?.showYear ?? true;
+  const showInterests = user.profile?.showInterests ?? true;
+  const showSkills = user.profile?.showSkills ?? true;
+  const showSocials = user.profile?.showSocials ?? true;
 
   const displayName = user.profile?.displayName || user.username;
   const college = user.profile?.college || "CampusLoop Member";
@@ -225,10 +238,18 @@ export default async function UserProfilePage({
 
         {/* Metadata Row: Department / Year / Join Date */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-          <span>{dept}</span>
-          <span>·</span>
-          <span>{year}</span>
-          <span>·</span>
+          {(showDept || isSelf) && (
+            <>
+              <span>{dept}</span>
+              <span>·</span>
+            </>
+          )}
+          {(showYear || isSelf) && (
+            <>
+              <span>{year}</span>
+              <span>·</span>
+            </>
+          )}
           <span>{college}</span>
           <span>·</span>
           <span>Joined {joinDate}</span>
@@ -242,29 +263,32 @@ export default async function UserProfilePage({
         )}
 
         {/* Interests as soft chips & Skills as outlined chips */}
-        {(interests.length > 0 || skills.length > 0) && (
+        {(((showInterests || isSelf) && interests.length > 0) ||
+          ((showSkills || isSelf) && skills.length > 0)) && (
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            {interests.map((item, idx) => (
-              <span
-                key={idx}
-                className="bg-soft text-text text-xs px-3 py-1 rounded-full font-sans"
-              >
-                #{item}
-              </span>
-            ))}
-            {skills.map((item, idx) => (
-              <span
-                key={idx}
-                className="border border-border text-muted text-xs px-3 py-1 rounded-full font-sans"
-              >
-                {item}
-              </span>
-            ))}
+            {(showInterests || isSelf) &&
+              interests.map((item, idx) => (
+                <span
+                  key={idx}
+                  className="bg-soft text-text text-xs px-3 py-1 rounded-full font-sans"
+                >
+                  #{item}
+                </span>
+              ))}
+            {(showSkills || isSelf) &&
+              skills.map((item, idx) => (
+                <span
+                  key={idx}
+                  className="border border-border text-muted text-xs px-3 py-1 rounded-full font-sans"
+                >
+                  {item}
+                </span>
+              ))}
           </div>
         )}
 
         {/* Social Links as icon buttons */}
-        {Object.keys(socials).length > 0 && (
+        {(showSocials || isSelf) && Object.keys(socials).length > 0 && (
           <div className="flex items-center gap-3 pt-1">
             {socials.github && (
               <a

@@ -13,33 +13,42 @@ export default function ExplorePage() {
   const [selectedCollege, setSelectedCollege] = useState("");
   const [selectedDept, setSelectedDept] = useState("");
   const [selectedYear, setSelectedYear] = useState("");
-
-  const fetchStudents = async () => {
-    setIsLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (searchQuery) params.set("q", searchQuery);
-      if (selectedCollege) params.set("college", selectedCollege);
-      if (selectedDept) params.set("department", selectedDept);
-      if (selectedYear) params.set("year", selectedYear);
-
-      const res = await fetch(`/api/discover?${params.toString()}`);
-      const data = await res.json();
-      if (res.ok) {
-        setStudents(data.students || []);
-      }
-    } catch (e) {
-      console.error("Explore fetch error:", e);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchStudents();
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setIsLoading(true);
+      setErrorMsg(null);
+      try {
+        const params = new URLSearchParams();
+        if (searchQuery) params.set("q", searchQuery);
+        if (selectedCollege) params.set("college", selectedCollege);
+        if (selectedDept) params.set("department", selectedDept);
+        if (selectedYear) params.set("year", selectedYear);
+
+        const res = await fetch(`/api/discover?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          setStudents(data.students || []);
+        } else {
+          setErrorMsg(data.error || "Could not load student directory.");
+        }
+      } catch (e: any) {
+        if (e?.name !== "AbortError") {
+          console.error("Explore fetch error:", e);
+          setErrorMsg("Network error loading students. Please try again.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false);
+      }
     }, 250);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [searchQuery, selectedCollege, selectedDept, selectedYear]);
 
   return (
@@ -115,6 +124,12 @@ export default function ExplorePage() {
       </div>
 
       <div className="hairline-b" />
+
+      {errorMsg && (
+        <div className="p-3.5 rounded-xl bg-coral/10 border border-coral/30 text-coral text-xs">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Student Results Grid */}
       {isLoading ? (

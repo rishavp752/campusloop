@@ -5,6 +5,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import Navbar from "@/components/layout/Navbar";
 import AmbientBackground from "@/components/ui/AmbientBackground";
+import ActivityTracker from "@/components/analytics/ActivityTracker";
 
 export const metadata: Metadata = {
   title: `${siteConfig.name} — ${siteConfig.tagline}`,
@@ -56,6 +57,7 @@ export default function RootLayout({
       <body className="antialiased bg-bg text-text min-h-screen selection:bg-primary/20 selection:text-text font-sans">
         <ThemeProvider>
           <AuthProvider>
+            <ActivityTracker />
             <AmbientBackground />
             <div className="min-h-screen flex flex-col text-text relative z-10">
               {/* Architectural Sticky Top Navigation + Mobile Dock */}

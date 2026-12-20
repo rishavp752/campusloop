@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { safeParseJson, verifySameOrigin } from "@/lib/security";
 
 export async function GET(
   req: Request,
@@ -88,12 +89,20 @@ export async function POST(
   { params }: { params: { conversationId: string } }
 ) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+    }
+
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
     }
 
-    const { content } = await req.json();
+    const body = await safeParseJson<{ content?: unknown }>(req);
+    if (!body) {
+      return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+    }
+    const { content } = body;
     if (!content || typeof content !== "string" || content.trim().length === 0) {
       return NextResponse.json({ error: "Message cannot be empty." }, { status: 400 });
     }
@@ -114,6 +123,17 @@ export async function POST(
     }
 
     const peerId = conversation.userAId === currentUser.id ? conversation.userBId : conversation.userAId;
+
+    const peerUser = await prisma.user.findUnique({
+      where: { id: peerId },
+      select: { status: true },
+    });
+    if (!peerUser || peerUser.status === "SUSPENDED") {
+      return NextResponse.json(
+        { error: "This student account is currently unavailable." },
+        { status: 403 }
+      );
+    }
 
     // Check if connected
     const connection = await prisma.connection.findFirst({
@@ -149,19 +169,20 @@ export async function POST(
       );
     }
 
-    const [message] = await prisma.$transaction([
-      prisma.message.create({
+    const message = await prisma.$transaction(async (tx) => {
+      const created = await tx.message.create({
         data: {
           conversationId: conversation.id,
           senderId: currentUser.id,
           content: content.trim(),
         },
-      }),
-      prisma.conversation.update({
+      });
+      await tx.conversation.update({
         where: { id: conversation.id },
         data: { updatedAt: new Date() },
-      }),
-    ]);
+      });
+      return created;
+    });
 
     return NextResponse.json({
       success: true,

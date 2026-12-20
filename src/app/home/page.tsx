@@ -271,7 +271,7 @@ export default async function AuthenticatedHomePage() {
         </aside>
 
         {/* CENTRE COLUMN: 600px (Feed / Content) */}
-        <main className="w-[600px] shrink-0 min-w-0">
+        <section className="w-[600px] shrink-0 min-w-0">
           {/* Eyebrow Label */}
           <span className="eyebrow text-primary block mb-2">
             MULTI-CAMPUS FEED
@@ -287,7 +287,7 @@ export default async function AuthenticatedHomePage() {
 
           {/* Dual Feed / Deck Container */}
           <HomeDualFeed initialCards={deckCards} posts={formattedPosts} />
-        </main>
+        </section>
 
         {/* RIGHT COLUMN: 230px (New Campus Buzz CTA + Buggy Blitz + Suggested Students) */}
         <aside className="w-[230px] shrink-0 flex flex-col">
@@ -296,6 +296,7 @@ export default async function AuthenticatedHomePage() {
 
           {/* Buggy Blitz Arcade Launch Card */}
           <Link
+            prefetch={false}
             href="/race"
             className="mt-4 group rounded-2xl border border-border bg-surface-elevated p-4 hover:border-primary transition-all block"
           >
@@ -359,6 +360,7 @@ export default async function AuthenticatedHomePage() {
 
             {/* Link to Leaderboard */}
             <Link
+              prefetch={false}
               href="/leaderboard"
               className="text-primary hover:underline text-xs font-medium block mt-7 transition-colors"
             >
@@ -384,22 +386,30 @@ export default async function AuthenticatedHomePage() {
         <div className="hairline rounded-2xl p-4 bg-soft/30 mb-6">
           <div className="flex items-baseline justify-between mb-1.5">
             <span className="eyebrow">YOUR REPUTATION</span>
-            <div className="flex items-baseline gap-0.5">
-              <span className="font-sora font-light text-2xl text-text tabular-nums">
-                {userRating.greenPercentage}
-              </span>
-              <span className="font-sora text-sm text-green">%</span>
-            </div>
+            {userRating.totalVotes > 0 ? (
+              <div className="flex items-baseline gap-0.5">
+                <span className="font-sora font-light text-2xl text-text tabular-nums">
+                  {userRating.greenPercentage}
+                </span>
+                <span className="font-sora text-sm text-green">%</span>
+              </div>
+            ) : (
+              <span className="text-xs text-muted">Unrated yet</span>
+            )}
           </div>
           <div className="w-full h-[3px] rounded-full overflow-hidden flex bg-border my-2">
-            <div
-              style={{ width: `${userRating.greenPercentage}%` }}
-              className="h-full bg-green rounded-l-full"
-            />
-            <div
-              style={{ width: `${100 - userRating.greenPercentage}%` }}
-              className="h-full bg-coral rounded-r-full"
-            />
+            {userRating.totalVotes > 0 && (
+              <>
+                <div
+                  style={{ width: `${userRating.greenPercentage}%` }}
+                  className="h-full bg-green rounded-l-full"
+                />
+                <div
+                  style={{ width: `${100 - userRating.greenPercentage}%` }}
+                  className="h-full bg-coral rounded-r-full"
+                />
+              </>
+            )}
           </div>
           <div className="flex justify-between text-[11px] text-muted">
             <span>{userRating.greenVotes} Green Flags</span>
@@ -409,6 +419,7 @@ export default async function AuthenticatedHomePage() {
 
         {/* Mobile Buggy Blitz Quick Launch */}
         <Link
+          prefetch={false}
           href="/race"
           className="mb-6 rounded-2xl border border-border bg-surface-elevated p-4 flex items-center justify-between gap-3 hover:border-primary transition-colors"
         >

@@ -3,11 +3,12 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { siteConfig } from "@/config/site";
+import Link from "next/link";
 import { Save, AlertCircle, CheckCircle2 } from "lucide-react";
 import AvatarUpload from "@/components/profile/AvatarUpload";
 
 export default function SettingsPage() {
-  const { user, refreshUser } = useAuth();
+  const { user, isLoading: isAuthLoading, refreshUser } = useAuth();
 
   const [formData, setFormData] = useState({
     displayName: "",
@@ -85,9 +86,17 @@ export default function SettingsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
+    if (isLoading) return;
     setIsSuccess(false);
     setErrorMsg(null);
+
+    const trimmedName = formData.displayName.trim();
+    if (!trimmedName) {
+      setErrorMsg("Display name cannot be blank.");
+      return;
+    }
+
+    setIsLoading(true);
 
     try {
       const interestsArray = formData.interests
@@ -101,17 +110,17 @@ export default function SettingsPage() {
         .filter(Boolean);
 
       const socialLinksObj: Record<string, string> = {};
-      if (formData.github) socialLinksObj.github = formData.github.trim();
-      if (formData.linkedin) socialLinksObj.linkedin = formData.linkedin.trim();
-      if (formData.instagram) socialLinksObj.instagram = formData.instagram.trim();
-      if (formData.twitter) socialLinksObj.twitter = formData.twitter.trim();
+      if (formData.github.trim()) socialLinksObj.github = formData.github.trim();
+      if (formData.linkedin.trim()) socialLinksObj.linkedin = formData.linkedin.trim();
+      if (formData.instagram.trim()) socialLinksObj.instagram = formData.instagram.trim();
+      if (formData.twitter.trim()) socialLinksObj.twitter = formData.twitter.trim();
 
       const [profRes, setRes] = await Promise.all([
         fetch("/api/users/profile", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            displayName: formData.displayName.trim(),
+            displayName: trimmedName,
             bio: formData.bio.trim(),
             college: formData.college.trim(),
             department: formData.department,
@@ -135,7 +144,8 @@ export default function SettingsPage() {
       ]);
 
       if (!profRes.ok || !setRes.ok) {
-        const d = await profRes.json();
+        const failedRes = !profRes.ok ? profRes : setRes;
+        const d = await failedRes.json().catch(() => ({}));
         setErrorMsg(d.error || "Failed to update profile settings.");
       } else {
         setIsSuccess(true);
@@ -148,6 +158,29 @@ export default function SettingsPage() {
       setIsLoading(false);
     }
   };
+
+  if (isAuthLoading) {
+    return (
+      <div className="max-w-2xl mx-auto px-6 py-20 text-center text-sm text-muted">
+        Loading settings...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="max-w-md mx-auto px-6 py-20 text-center space-y-4">
+        <h1 className="font-display font-bold text-2xl text-text">Sign in required</h1>
+        <p className="text-sm text-muted">Please sign in to manage your student profile and privacy preferences.</p>
+        <Link
+          href="/login"
+          className="inline-flex items-center justify-center px-6 py-2.5 rounded-full bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover transition-colors"
+        >
+          Sign In
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-2xl mx-auto px-6 py-8 md:py-12 flex flex-col gap-8">
@@ -290,6 +323,60 @@ export default function SettingsPage() {
                 value={formData.skills}
                 onChange={(e) => setFormData({ ...formData, skills: e.target.value })}
                 placeholder="e.g. React, Python, Figma, Circuit Design"
+                className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-2.5 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition-all"
+              />
+            </div>
+          </div>
+        </section>
+
+        <div className="hairline-b" />
+
+        {/* ================= SOCIAL LINKS ================= */}
+        <section className="space-y-4">
+          <span className="eyebrow block">SOCIAL LINKS (OPTIONAL)</span>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-medium text-text block mb-1">GitHub</label>
+              <input
+                type="url"
+                maxLength={200}
+                value={formData.github}
+                onChange={(e) => setFormData({ ...formData, github: e.target.value })}
+                placeholder="https://github.com/username"
+                className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-2.5 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition-all"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-text block mb-1">LinkedIn</label>
+              <input
+                type="url"
+                maxLength={200}
+                value={formData.linkedin}
+                onChange={(e) => setFormData({ ...formData, linkedin: e.target.value })}
+                placeholder="https://linkedin.com/in/username"
+                className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-2.5 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition-all"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-text block mb-1">Instagram</label>
+              <input
+                type="url"
+                maxLength={200}
+                value={formData.instagram}
+                onChange={(e) => setFormData({ ...formData, instagram: e.target.value })}
+                placeholder="https://instagram.com/username"
+                className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-2.5 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition-all"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-text block mb-1">Twitter / X</label>
+              <input
+                type="url"
+                maxLength={200}
+                value={formData.twitter}
+                onChange={(e) => setFormData({ ...formData, twitter: e.target.value })}
+                placeholder="https://x.com/username"
                 className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-2.5 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition-all"
               />
             </div>

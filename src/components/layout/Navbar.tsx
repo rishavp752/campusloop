@@ -19,6 +19,7 @@ import {
   LogOut,
   Send,
   Gamepad2,
+  Users,
 } from "lucide-react";
 import CreatePostModal from "@/components/posts/CreatePostModal";
 import { motion, AnimatePresence } from "framer-motion";
@@ -61,6 +62,11 @@ export default function Navbar() {
           href: "/messages",
           hasUnread: counts.unreadMessages + counts.pendingRequests > 0,
         },
+        {
+          label: "Groups",
+          href: "/groups",
+          hasUnread: (counts.pendingGroupInvites || 0) > 0,
+        },
       ]
     : [
         { label: "Home", href: "/" },
@@ -101,38 +107,40 @@ export default function Navbar() {
         <div className="mx-auto max-w-6xl h-full px-8 flex items-center justify-between gap-8">
           {/* Zone 1: Clean Single-Line Brand Wordmark */}
           <Link
+            prefetch={false}
             href={user ? "/home" : "/"}
             className="flex items-center gap-2.5 group whitespace-nowrap shrink-0"
           >
-            <svg
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
-              className="text-primary transition-transform duration-300 group-hover:rotate-45"
-            >
-              <rect
-                x="3"
-                y="3"
-                width="12"
-                height="12"
-                rx="3"
-                stroke="currentColor"
-                strokeWidth="2"
-              />
-              <rect
-                x="9"
-                y="9"
-                width="12"
-                height="12"
-                rx="3"
-                stroke="currentColor"
-                strokeWidth="2"
-              />
-            </svg>
+            <span className="w-8 h-8 rounded-xl bg-primary text-on-primary flex items-center justify-center shadow-sm transition-transform duration-300 group-hover:scale-105">
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+              >
+                <rect
+                  x="3"
+                  y="3"
+                  width="12"
+                  height="12"
+                  rx="3"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                />
+                <rect
+                  x="9"
+                  y="9"
+                  width="12"
+                  height="12"
+                  rx="3"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                />
+              </svg>
+            </span>
             <span className="font-display font-bold text-[17px] tracking-tight text-text">
-              CampusLoop
+              Campus<span className="text-campus-primary-bright dark:text-text">Loop</span>
             </span>
           </Link>
 
@@ -142,6 +150,7 @@ export default function Navbar() {
               const active = isLinkActive(link.href);
               return (
                 <Link
+                  prefetch={false}
                   key={link.href}
                   href={link.href}
                   className={`relative py-5 text-[13.5px] font-medium whitespace-nowrap shrink-0 transition-colors ${
@@ -213,6 +222,7 @@ export default function Navbar() {
                         </div>
 
                         <Link
+                          prefetch={false}
                           href={`/u/${user.username}`}
                           onClick={() => setIsUserMenuOpen(false)}
                           className="flex items-center gap-2.5 px-3 py-2 text-sm text-text hover:bg-soft rounded-lg transition-colors"
@@ -222,6 +232,24 @@ export default function Navbar() {
                         </Link>
 
                         <Link
+                          prefetch={false}
+                          href="/groups"
+                          onClick={() => setIsUserMenuOpen(false)}
+                          className="flex items-center justify-between px-3 py-2 text-sm text-text hover:bg-soft rounded-lg transition-colors"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Users className="w-4 h-4 text-primary stroke-[1.8]" />
+                            <span>Private Groups</span>
+                          </span>
+                          {(counts.pendingGroupInvites || 0) > 0 && (
+                            <span className="text-xs font-mono text-coral tabular-nums">
+                              {counts.pendingGroupInvites}
+                            </span>
+                          )}
+                        </Link>
+
+                        <Link
+                          prefetch={false}
                           href="/crushes"
                           onClick={() => setIsUserMenuOpen(false)}
                           className="flex items-center gap-2.5 px-3 py-2 text-sm text-text hover:bg-soft rounded-lg transition-colors"
@@ -231,6 +259,7 @@ export default function Navbar() {
                         </Link>
 
                         <Link
+                          prefetch={false}
                           href="/notifications"
                           onClick={() => setIsUserMenuOpen(false)}
                           className="flex items-center justify-between px-3 py-2 text-sm text-text hover:bg-soft rounded-lg transition-colors"
@@ -244,6 +273,7 @@ export default function Navbar() {
                         </Link>
 
                         <Link
+                          prefetch={false}
                           href="/settings"
                           onClick={() => setIsUserMenuOpen(false)}
                           className="flex items-center gap-2.5 px-3 py-2 text-sm text-text hover:bg-soft rounded-lg transition-colors"
@@ -254,6 +284,7 @@ export default function Navbar() {
 
                         {user.role === "ADMIN" && (
                           <Link
+                            prefetch={false}
                             href="/admin"
                             onClick={() => setIsUserMenuOpen(false)}
                             className="flex items-center gap-2.5 px-3 py-2 text-sm text-text hover:bg-soft rounded-lg transition-colors"
@@ -284,12 +315,14 @@ export default function Navbar() {
             ) : (
               <div className="flex items-center gap-4">
                 <Link
+                  prefetch={false}
                   href="/login"
                   className="text-[13.5px] font-medium text-muted hover:text-text transition-colors whitespace-nowrap shrink-0"
                 >
                   Sign in
                 </Link>
                 <Link
+                  prefetch={false}
                   href="/signup"
                   className="px-4 py-2 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0"
                 >
@@ -304,22 +337,24 @@ export default function Navbar() {
       {/* MOBILE TOP BAR (< 1024px) */}
       <header className="lg:hidden fixed top-0 inset-x-0 h-14 glass-strong hairline-b px-4 flex items-center justify-between z-40">
         <Link
+          prefetch={false}
           href={user ? "/home" : "/"}
           className="flex items-center gap-2 whitespace-nowrap shrink-0"
         >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            aria-hidden="true"
-            className="text-primary"
-          >
-            <rect x="3" y="3" width="12" height="12" rx="3" stroke="currentColor" strokeWidth="2" />
-            <rect x="9" y="9" width="12" height="12" rx="3" stroke="currentColor" strokeWidth="2" />
-          </svg>
+          <span className="w-7 h-7 rounded-lg bg-primary text-on-primary flex items-center justify-center shadow-sm">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+            >
+              <rect x="3" y="3" width="12" height="12" rx="3" stroke="currentColor" strokeWidth="2.2" />
+              <rect x="9" y="9" width="12" height="12" rx="3" stroke="currentColor" strokeWidth="2.2" />
+            </svg>
+          </span>
           <span className="font-display font-bold text-[16px] tracking-tight text-text">
-            CampusLoop
+            Campus<span className="text-campus-primary-bright dark:text-text">Loop</span>
           </span>
         </Link>
 
@@ -327,7 +362,7 @@ export default function Navbar() {
           <ThemeToggle />
 
           {user ? (
-            <Link href={`/u/${user.username}`}>
+            <Link prefetch={false} href={`/u/${user.username}`}>
               <Avatar
                 name={user.profile?.displayName}
                 username={user.username}
@@ -337,6 +372,7 @@ export default function Navbar() {
             </Link>
           ) : (
             <Link
+              prefetch={false}
               href="/signup"
               className="px-3.5 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-medium whitespace-nowrap shrink-0"
             >
@@ -354,6 +390,7 @@ export default function Navbar() {
             const Icon = item.icon;
             return (
               <Link
+                prefetch={false}
                 key={item.href}
                 href={item.href}
                 className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 h-full transition-colors ${
