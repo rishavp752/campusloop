@@ -109,7 +109,7 @@ export async function sendGroupInvitations(params: {
     await prisma.notification.create({
       data: {
         userId: inviteeId,
-        type: "SYSTEM",
+        type: "GROUP_INVITE",
         title: "New Group Invitation",
         message: `@${params.inviterUsername} invited you to join "${params.groupName}". Accept or ignore in Groups.`,
         link: "/groups?tab=invites",

@@ -36,10 +36,16 @@ export default function ProfileCard({ student }: ProfileCardProps) {
         .replace("Information Technology", "IT")
     : "Student";
 
+  const isTopRated = student.totalVotes >= 3 && student.greenPercentage >= 80;
+
   return (
     <Link
       href={`/u/${student.username}`}
-      className="hairline rounded-xl p-5 bg-surface-elevated hover:border-primary/50 transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between group"
+      className={`hairline rounded-2xl p-5 bg-surface-elevated transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.99] flex flex-col justify-between group ${
+        isTopRated
+          ? "hover:border-amber-400/60"
+          : "hover:border-primary/50"
+      }`}
     >
       <div className="space-y-3.5">
         {/* Top: Avatar, Name & Unboxed Tabular Percentage */}
@@ -50,6 +56,7 @@ export default function ProfileCard({ student }: ProfileCardProps) {
               username={student.username}
               src={student.avatarUrl}
               size="lg"
+              className={isTopRated ? "ring-2 ring-amber-400/40" : ""}
             />
             <div className="min-w-0">
               <h3 className="font-display font-semibold text-[15px] text-text truncate group-hover:text-primary transition-colors">
@@ -60,7 +67,11 @@ export default function ProfileCard({ student }: ProfileCardProps) {
           </div>
 
           {student.totalVotes > 0 && (
-            <span className="shrink-0 text-green font-mono font-medium text-xs tabular-nums pt-0.5">
+            <span
+              className={`shrink-0 font-mono font-semibold text-xs tabular-nums pt-0.5 ${
+                isTopRated ? "text-amber-600 dark:text-amber-400" : "text-green"
+              }`}
+            >
               {student.greenPercentage}%
             </span>
           )}
@@ -84,6 +95,20 @@ export default function ProfileCard({ student }: ProfileCardProps) {
           </div>
         </div>
 
+        {/* Mini Reputation Bar */}
+        {student.totalVotes > 0 && (
+          <div className="w-full h-[3px] rounded-full bg-border/70 overflow-hidden flex">
+            <div
+              style={{ width: `${student.greenPercentage}%` }}
+              className="h-full bg-green rounded-l-full"
+            />
+            <div
+              style={{ width: `${Math.max(0, 100 - student.greenPercentage)}%` }}
+              className="h-full bg-coral rounded-r-full"
+            />
+          </div>
+        )}
+
         {/* Bio or Interests */}
         {student.bio ? (
           <p className="text-xs text-muted line-clamp-2 leading-relaxed">
@@ -98,7 +123,11 @@ export default function ProfileCard({ student }: ProfileCardProps) {
 
       {/* Footer link */}
       <div className="pt-3.5 mt-4 hairline-t flex items-center justify-between text-xs text-muted group-hover:text-primary transition-colors">
-        <span>View profile</span>
+        <span>
+          {student.totalVotes > 0
+            ? `${student.greenCount} green · ${student.totalVotes} vote${student.totalVotes === 1 ? "" : "s"}`
+            : "View profile"}
+        </span>
         <ArrowUpRight className="w-3.5 h-3.5 stroke-[2] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
       </div>
     </Link>

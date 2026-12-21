@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getEligibleMilestone } from "@/lib/admirer-milestones";
 import { safeParseJson, verifySameOrigin } from "@/lib/security";
+import { invalidateServerCache } from "@/lib/server-cache";
 
 export async function POST(req: Request) {
   try {
@@ -107,15 +108,17 @@ export async function POST(req: Request) {
       hasSent = true;
 
       if (newlyCreated) {
-        await prisma.notification.create({
-          data: {
-            userId: targetUser.id,
-            type: "SECRET_LOVER",
-            title: "Secret Admirer Added 💕",
-            message: "Someone on campus secretly admires you! Your secret lover count just went up.",
-            link: `/u/${targetUser.username}`,
-          },
-        });
+        void prisma.notification
+          .create({
+            data: {
+              userId: targetUser.id,
+              type: "SECRET_LOVER",
+              title: "Secret Admirer Added",
+              message: "Someone on campus secretly admires you! Your secret lover count just went up.",
+              link: `/u/${targetUser.username}`,
+            },
+          })
+          .catch(() => {});
       }
     }
 
@@ -143,17 +146,22 @@ export async function POST(req: Request) {
         targetUser.lastAcknowledgedAdmirerMilestone || 0
       );
       if (eligibleMilestone) {
-        await prisma.notification.create({
-          data: {
-            userId: targetUser.id,
-            type: "ADMIRER_MILESTONE",
-            title: "Secret Admirer Milestone Reached",
-            message: `You reached ${eligibleMilestone} Secret Admirers! Nobody knows who. Keep glowing.`,
-            link: `/u/${targetUser.username}`,
-          },
-        });
+        void prisma.notification
+          .create({
+            data: {
+              userId: targetUser.id,
+              type: "ADMIRER_MILESTONE",
+              title: "Secret Admirer Milestone Reached",
+              message: `You reached ${eligibleMilestone} Secret Admirers! Nobody knows who. Keep glowing.`,
+              link: `/u/${targetUser.username}`,
+            },
+          })
+          .catch(() => {});
       }
     }
+
+    invalidateServerCache("discover:");
+    invalidateServerCache("leaderboard:");
 
     return NextResponse.json({
       success: true,

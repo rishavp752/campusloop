@@ -148,10 +148,10 @@ export default function CreatePostModal({
               </div>
               <div>
                 <h2 className="font-sora font-semibold text-base text-text">
-                  New Campus Buzz
+                  New Hive Buzz
                 </h2>
                 <p className="text-xs text-muted">
-                  Anonymous discussion · Visible across CampusLoop
+                  Anonymous discussion · Visible across Hive
                 </p>
               </div>
             </div>

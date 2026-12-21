@@ -4,7 +4,6 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { Heart, Lock, Sparkles, MessageCircle, ArrowRight, ShieldCheck, Trash2, AlertCircle } from "lucide-react";
 import Avatar from "@/components/ui/Avatar";
-import { motion } from "framer-motion";
 import { useAuth } from "@/context/AuthContext";
 
 export default function CrushesPage() {
@@ -66,19 +65,26 @@ export default function CrushesPage() {
     if (actionLoading) return;
     setErrorMsg(null);
     setActionLoading(userId);
+    const prevData = data;
+    // 0ms optimistic removal
+    setData((curr) => ({
+      ...curr,
+      myCrushes: curr.myCrushes.filter((c) => c.id !== userId),
+      mutualMatches: curr.mutualMatches.filter((m) => m.id !== userId),
+    }));
     try {
       const res = await fetch("/api/secret-lover", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ targetUserId: userId }),
       });
-      if (res.ok) {
-        await fetchCrushes();
-      } else {
+      if (!res.ok) {
+        setData(prevData);
         const err = await res.json().catch(() => ({}));
         setErrorMsg(err.error || "Could not remove secret crush.");
       }
     } catch (e) {
+      setData(prevData);
       console.error("Remove crush error:", e);
       setErrorMsg("Network error. Please try again.");
     } finally {
@@ -129,13 +135,8 @@ export default function CrushesPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-8">
-          {/* STAT CARD: TOTAL ADMIRERS */}
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4 }}
-            className="rounded-2xl border border-border bg-surface-elevated p-8 md:p-10 text-center"
-          >
+          {/* STAT CARD: TOTAL ADMIRERS — 0ms instant mount */}
+          <div className="rounded-2xl border border-border bg-surface-elevated p-8 md:p-10 text-center">
             <div className="flex flex-col items-center">
               <div className="w-11 h-11 rounded-xl bg-coral/10 text-coral flex items-center justify-center mb-3">
                 <Heart className="w-5 h-5" />
@@ -156,11 +157,11 @@ export default function CrushesPage() {
               {data.admirersCount > 0 && (
                 <div className="mt-4 flex items-center gap-1.5 text-xs text-muted">
                   <ShieldCheck className="w-3.5 h-3.5 text-primary" />
-                  <span>100% anonymous & sealed</span>
+                  <span>100% anonymous &amp; sealed</span>
                 </div>
               )}
             </div>
-          </motion.div>
+          </div>
 
           {/* MUTUAL MATCHES SECTION */}
           {data.mutualMatches.length > 0 && (
@@ -177,10 +178,8 @@ export default function CrushesPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {data.mutualMatches.map((match) => (
-                  <motion.div
+                  <div
                     key={match.id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
                     className="rounded-xl border border-coral/35 bg-surface-elevated p-4 flex items-center justify-between"
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -211,7 +210,7 @@ export default function CrushesPage() {
                       <MessageCircle className="w-3.5 h-3.5" />
                       <span>Message</span>
                     </Link>
-                  </motion.div>
+                  </div>
                 ))}
               </div>
             </div>
@@ -233,11 +232,11 @@ export default function CrushesPage() {
             </div>
 
             {data.myCrushes.length === 0 ? (
-              <div className="glass rounded-2xl p-8 text-center text-muted">
+              <div className="hairline rounded-2xl bg-surface-elevated p-8 text-center text-muted">
                 <Heart className="w-8 h-8 text-muted/30 mx-auto mb-2" />
                 <p className="font-display text-sm text-text">No secret crushes yet</p>
                 <p className="text-xs text-muted mt-1 max-w-xs mx-auto">
-                  Find peers on the Swipe Deck or Explore and send them a secret crush. If they feel the same, you'll both match!
+                  Find peers on the Swipe Deck or Explore and send them a secret crush. If they feel the same, you&apos;ll both match!
                 </p>
                 <Link
                   href="/home"
@@ -275,12 +274,14 @@ export default function CrushesPage() {
 
                     <div className="flex items-center gap-3 shrink-0">
                       {crush.isMutual ? (
-                        <span className="px-2.5 py-0.5 rounded-full bg-coral/15 text-coral text-xs font-semibold">
-                          Mutual Match 💕
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-coral/15 text-coral text-xs font-semibold">
+                          <Heart className="w-3 h-3 fill-current" />
+                          <span>Mutual Match</span>
                         </span>
                       ) : (
-                        <span className="px-2.5 py-0.5 rounded-full bg-soft text-muted text-xs font-medium">
-                          Sealed 🔒
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-soft text-muted text-xs font-medium">
+                          <Lock className="w-3 h-3" />
+                          <span>Sealed</span>
                         </span>
                       )}
 

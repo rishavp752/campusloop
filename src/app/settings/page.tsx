@@ -6,6 +6,7 @@ import { siteConfig } from "@/config/site";
 import Link from "next/link";
 import { Save, AlertCircle, CheckCircle2 } from "lucide-react";
 import AvatarUpload from "@/components/profile/AvatarUpload";
+import { invalidateCache } from "@/lib/fast-cache";
 
 export default function SettingsPage() {
   const { user, isLoading: isAuthLoading, refreshUser } = useAuth();
@@ -149,6 +150,8 @@ export default function SettingsPage() {
         setErrorMsg(d.error || "Failed to update profile settings.");
       } else {
         setIsSuccess(true);
+        invalidateCache("discover:");
+        invalidateCache("leaderboard:");
         await refreshUser();
         setTimeout(() => setIsSuccess(false), 3000);
       }
@@ -217,6 +220,7 @@ export default function SettingsPage() {
               </label>
               <input
                 type="text"
+                maxLength={60}
                 value={formData.displayName}
                 onChange={(e) => setFormData({ ...formData, displayName: e.target.value })}
                 required
@@ -230,6 +234,7 @@ export default function SettingsPage() {
               </label>
               <textarea
                 value={formData.bio}
+                maxLength={300}
                 onChange={(e) => setFormData({ ...formData, bio: e.target.value })}
                 rows={3}
                 placeholder="Share a short bio with campus..."
@@ -243,6 +248,7 @@ export default function SettingsPage() {
               </label>
               <input
                 type="text"
+                maxLength={100}
                 list="campusloop-colleges"
                 value={formData.college}
                 onChange={(e) => setFormData({ ...formData, college: e.target.value })}

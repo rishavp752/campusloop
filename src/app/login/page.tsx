@@ -162,7 +162,7 @@ export default function LoginPage() {
       <div className="pt-2 text-center text-xs text-muted">
         Don&apos;t have an account?{" "}
         <Link href="/signup" className="text-primary font-medium hover:underline">
-          Join CampusLoop
+          Join Hive
         </Link>
       </div>
     </div>

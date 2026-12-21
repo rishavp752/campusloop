@@ -8,6 +8,7 @@ import {
 } from "@/lib/security";
 import fs from "fs";
 import path from "path";
+import { invalidateServerCache } from "@/lib/server-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -148,6 +149,9 @@ export async function POST(req: Request) {
       safeUnlinkLegacyLocalAvatar(previousProfile.avatarUrl);
     }
 
+    invalidateServerCache("discover:");
+    invalidateServerCache("leaderboard:");
+
     return NextResponse.json({
       success: true,
       avatarUrl,
@@ -194,6 +198,9 @@ export async function DELETE(req: Request) {
         avatarUrl: null,
       },
     });
+
+    invalidateServerCache("discover:");
+    invalidateServerCache("leaderboard:");
 
     return NextResponse.json({
       success: true,

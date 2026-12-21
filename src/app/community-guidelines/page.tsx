@@ -11,12 +11,12 @@ export default function CommunityGuidelinesPage() {
         className="inline-flex items-center gap-2 text-xs text-muted hover:text-primary transition"
       >
         <ArrowLeft className="w-4 h-4" />
-        <span>Back to CampusLoop</span>
+        <span>Back to Hive</span>
       </Link>
 
       <div>
         <span className="eyebrow text-muted block mb-2">
-          CampusLoop Community Standard
+          Hive Community Standard
         </span>
         <h1 className="font-sora font-light text-3xl md:text-4xl text-text tracking-tight">
           Community <span className="font-semibold">guidelines.</span>

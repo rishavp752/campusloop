@@ -19,7 +19,7 @@ export default function NewBuzzButton({
       <button
         type="button"
         onClick={handleClick}
-        aria-label="New Campus Buzz"
+        aria-label="New Hive Buzz"
         className={`w-11 h-11 rounded-full bg-primary text-on-primary flex items-center justify-center hover:bg-primary-hover transition-colors shadow-sm active:scale-95 ${className}`}
       >
         <Plus className="w-5 h-5 stroke-[2.5]" />
@@ -33,7 +33,7 @@ export default function NewBuzzButton({
       onClick={handleClick}
       className={`w-full py-3 px-6 rounded-full bg-primary text-on-primary font-sans font-medium text-sm hover:bg-primary-hover transition-colors shadow-sm active:scale-98 flex items-center justify-center ${className}`}
     >
-      <span>New Campus Buzz</span>
+      <span>New Hive Buzz</span>
     </button>
   );
 }

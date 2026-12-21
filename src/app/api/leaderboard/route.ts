@@ -1,16 +1,25 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { calculateRating } from "@/lib/utils";
+import { getServerCached, setServerCached } from "@/lib/server-cache";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
-    const college = searchParams.get("college")?.trim() || "";
+    const college = searchParams.get("college")?.toLowerCase().trim() || "";
     const department = searchParams.get("department") || "";
     const academicYear = searchParams.get("year") || "";
     const timeframe = searchParams.get("timeframe") || "overall"; // "overall" | "monthly" | "weekly"
+
+    const cacheKey = `leaderboard:${timeframe}|${college}|${department}|${academicYear}`;
+    const cached = getServerCached<Record<string, unknown>>(cacheKey);
+    if (cached) {
+      return NextResponse.json(cached, {
+        headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" },
+      });
+    }
 
     let voteDateFilter: any = {};
     const now = new Date();
@@ -28,7 +37,6 @@ export async function GET(req: Request) {
         role: "STUDENT",
         profile: {
           isPublic: true,
-          ...(college && { college: { contains: college } }),
           ...(department && { department }),
           ...(academicYear && { academicYear }),
         },
@@ -50,6 +58,10 @@ export async function GET(req: Request) {
     const MIN_VOTES_REQUIRED = 2; // Threshold for leaderboard recognition
 
     const rankedStudents = users
+      .filter((u) => {
+        if (!college) return true;
+        return (u.profile?.college || "").toLowerCase().includes(college);
+      })
       .map((u) => {
         let greenCount = 0;
         let redCount = 0;
@@ -64,7 +76,7 @@ export async function GET(req: Request) {
           id: u.id,
           username: u.username,
           displayName: u.profile?.displayName || u.username,
-          college: u.profile?.college || "CampusLoop Member",
+          college: u.profile?.college || "Hive Member",
           department: u.profile?.department,
           academicYear: u.profile?.academicYear,
           avatarUrl: u.profile?.avatarUrl,
@@ -93,15 +105,18 @@ export async function GET(req: Request) {
         rank: index + 1,
       }));
 
-    return NextResponse.json(
-      {
-        leaderboard: rankedStudents,
-        timeframe,
-        minVotesRequired: MIN_VOTES_REQUIRED,
-        totalRanked: rankedStudents.length,
-      },
-      { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } }
-    );
+    const payload = {
+      leaderboard: rankedStudents,
+      timeframe,
+      minVotesRequired: MIN_VOTES_REQUIRED,
+      totalRanked: rankedStudents.length,
+    };
+
+    setServerCached(cacheKey, payload, 10_000);
+
+    return NextResponse.json(payload, {
+      headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" },
+    });
   } catch (error) {
     console.error("Leaderboard API error:", error);
     return NextResponse.json({ error: "Failed to generate leaderboard." }, { status: 500 });

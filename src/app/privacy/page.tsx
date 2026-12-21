@@ -11,7 +11,7 @@ export default function PrivacyPolicyPage() {
         className="inline-flex items-center gap-2 text-xs text-muted hover:text-primary transition"
       >
         <ArrowLeft className="w-4 h-4" />
-        <span>Back to CampusLoop</span>
+        <span>Back to Hive</span>
       </Link>
 
       <div>

@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
-import { formatRelativeTime } from "@/lib/utils";
 import Avatar from "@/components/ui/Avatar";
 import {
   MessageSquare,
@@ -20,11 +19,37 @@ import {
   AlertCircle,
   Ban,
   Users,
+  User,
 } from "lucide-react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import GlassCrackOverlay from "@/components/ui/GlassCrackOverlay";
-import { getCached, setCached } from "@/lib/fast-cache";
+import { getCached, setCached, invalidateCache } from "@/lib/fast-cache";
+
+function formatChatTime(dateInput: Date | string | number): string {
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function formatListTime(dateInput: Date | string | number): string {
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const isToday =
+    d.getDate() === now.getDate() &&
+    d.getMonth() === now.getMonth() &&
+    d.getFullYear() === now.getFullYear();
+  if (isToday) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    d.getDate() === yesterday.getDate() &&
+    d.getMonth() === yesterday.getMonth() &&
+    d.getFullYear() === yesterday.getFullYear();
+  if (isYesterday) return "Yesterday";
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
 
 interface ConversationItem {
   id: string;
@@ -325,33 +350,99 @@ function MessagesContent() {
     };
   }, [activeAnonId, user]);
 
+  // Prevent background page scroll while mobile full-screen chat overlay is open
+  useEffect(() => {
+    const isThreadOpen =
+      (tab === "anonymous" && Boolean(activeAnonId)) ||
+      (tab === "conversations" && Boolean(activeConversationId));
+    if (!isThreadOpen || typeof window === "undefined") return;
+    if (window.innerWidth >= 768) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [tab, activeAnonId, activeConversationId]);
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMessage.trim() || !activeConversationId || isSending || activeConversation?.isBlocked) return;
+    const content = newMessage.trim();
+    if (!content || !activeConversationId || activeConversation?.isBlocked) return;
 
+    const targetConvoId = activeConversationId;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const nowIso = new Date().toISOString();
+    const tempMessage: MessageItem = {
+      id: tempId,
+      content,
+      createdAt: nowIso,
+      isSender: true,
+      isRead: false,
+    };
+
+    // 0ms optimistic append + instant input clear + scroll
     setErrorMsg(null);
+    setNewMessage("");
     setIsSending(true);
+    setActiveConversation((prev) =>
+      prev ? { ...prev, messages: [...prev.messages, tempMessage] } : prev
+    );
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === targetConvoId
+          ? {
+              ...c,
+              lastMessage: { id: tempId, content, createdAt: nowIso, isSender: true, isRead: false },
+              updatedAt: nowIso,
+            }
+          : c
+      )
+    );
+    setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 20);
+
     try {
-      const res = await fetch(`/api/messages/${activeConversationId}`, {
+      const res = await fetch(`/api/messages/${targetConvoId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: newMessage.trim() }),
+        body: JSON.stringify({ content }),
       });
       const sendData = await res.json().catch(() => ({}));
       if (res.ok) {
-        setNewMessage("");
-        const resThread = await fetch(`/api/messages/${activeConversationId}`);
-        const data = await resThread.json().catch(() => null);
-        if (resThread.ok && data) {
-          setActiveConversation(data);
-          lastConvoScrollRef.current = { id: activeConversationId, count: data.messages?.length || 0 };
-          setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 60);
+        if (sendData?.message?.id) {
+          setActiveConversation((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  messages: prev.messages.map((m) => (m.id === tempId ? sendData.message : m)),
+                }
+              : prev
+          );
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === targetConvoId
+                ? {
+                    ...c,
+                    lastMessage: sendData.message,
+                    updatedAt: sendData.message.createdAt,
+                  }
+                : c
+            )
+          );
         }
+        invalidateCache("messages:list:");
       } else {
+        setActiveConversation((prev) =>
+          prev ? { ...prev, messages: prev.messages.filter((m) => m.id !== tempId) } : prev
+        );
+        setNewMessage((curr) => curr || content);
         setErrorMsg(sendData.error || "Could not send message.");
       }
     } catch (e) {
       console.error("Send message error:", e);
+      setActiveConversation((prev) =>
+        prev ? { ...prev, messages: prev.messages.filter((m) => m.id !== tempId) } : prev
+      );
+      setNewMessage((curr) => curr || content);
       setErrorMsg("Network error. Please check your connection.");
     } finally {
       setIsSending(false);
@@ -360,31 +451,84 @@ function MessagesContent() {
 
   const handleSendAnonMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAnonMessage.trim() || !activeAnonId || isSendingAnon) return;
+    const content = newAnonMessage.trim();
+    if (!content || !activeAnonId) return;
 
+    const targetAnonId = activeAnonId;
+    const tempId = `temp-anon-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const nowIso = new Date().toISOString();
+    const tempMessage: AnonMessageItem = {
+      id: tempId,
+      content,
+      createdAt: nowIso,
+      isMine: true,
+      senderLabel: "You",
+      senderAlias: "You",
+    };
+
+    // 0ms optimistic append + instant input clear
     setErrorMsg(null);
+    setNewAnonMessage("");
     setIsSendingAnon(true);
+    setActiveAnonDetail((prev) =>
+      prev
+        ? {
+            ...prev,
+            conversation: {
+              ...prev.conversation,
+              myMessageCount: prev.conversation.myMessageCount + 1,
+            },
+            messages: [...prev.messages, tempMessage],
+          }
+        : prev
+    );
+    setTimeout(() => anonMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 20);
+
     try {
-      const res = await fetch(`/api/anonymous-messages/${activeAnonId}`, {
+      const res = await fetch(`/api/anonymous-messages/${targetAnonId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: newAnonMessage.trim() }),
+        body: JSON.stringify({ content }),
       });
       const sendData = await res.json().catch(() => ({}));
       if (res.ok) {
-        setNewAnonMessage("");
-        const resThread = await fetch(`/api/anonymous-messages/${activeAnonId}`);
+        const resThread = await fetch(`/api/anonymous-messages/${targetAnonId}`);
         const data = await resThread.json().catch(() => null);
         if (resThread.ok && data) {
           setActiveAnonDetail(data);
-          lastAnonScrollRef.current = { id: activeAnonId, count: data.messages?.length || 0 };
-          setTimeout(() => anonMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 60);
+          lastAnonScrollRef.current = { id: targetAnonId, count: data.messages?.length || 0 };
         }
       } else {
+        setActiveAnonDetail((prev) =>
+          prev
+            ? {
+                ...prev,
+                conversation: {
+                  ...prev.conversation,
+                  myMessageCount: Math.max(0, prev.conversation.myMessageCount - 1),
+                },
+                messages: prev.messages.filter((m) => m.id !== tempId),
+              }
+            : prev
+        );
+        setNewAnonMessage((curr) => curr || content);
         setErrorMsg(sendData.error || "Could not send anonymous message.");
       }
     } catch (e) {
       console.error("Send anon error:", e);
+      setActiveAnonDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              conversation: {
+                ...prev.conversation,
+                myMessageCount: Math.max(0, prev.conversation.myMessageCount - 1),
+              },
+              messages: prev.messages.filter((m) => m.id !== tempId),
+            }
+          : prev
+      );
+      setNewAnonMessage((curr) => curr || content);
       setErrorMsg("Network error. Please check your connection.");
     } finally {
       setIsSendingAnon(false);
@@ -557,35 +701,68 @@ function MessagesContent() {
     );
   }
 
+  const totalUnreadConnected = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+  const isMobileThreadOpen =
+    (tab === "anonymous" && Boolean(activeAnonId)) ||
+    (tab === "conversations" && Boolean(activeConversationId));
+
   return (
-    <div className="max-w-5xl mx-auto px-6 md:px-14 py-8 flex flex-col gap-6">
-      {/* Header and Underline Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 hairline-b pb-4">
-        <div>
-          <span className="eyebrow text-primary block mb-1">INBOX & CONVERSATIONS</span>
-          <h1 className="font-sora font-light text-2xl md:text-3xl text-text">
-            Messages
-          </h1>
+    <div className="max-w-5xl mx-auto px-0 md:px-14 py-0 md:py-8 flex flex-col gap-0 md:gap-6">
+      {/* Header and Tabs (compact Telegram-style on mobile) */}
+      <div className="px-4 md:px-0 pt-3 md:pt-0 pb-2 md:pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 md:gap-4 hairline-b bg-bg md:bg-transparent">
+        <div className="flex items-center justify-between">
+          <div>
+            <span className="hidden md:block eyebrow text-primary mb-1">INBOX & CONVERSATIONS</span>
+            <h1 className="font-sora font-semibold md:font-light text-xl md:text-3xl text-text">
+              Messages
+            </h1>
+          </div>
+          <Link
+            prefetch={process.env.NODE_ENV === "production"}
+            href="/groups"
+            className="sm:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full hairline bg-surface-elevated text-xs font-medium text-text active:scale-95 transition-transform whitespace-nowrap shrink-0"
+          >
+            <Users className="w-3.5 h-3.5 text-primary" />
+            <span>Groups</span>
+            {(counts.pendingGroupInvites || 0) > 0 && (
+              <span className="w-1.5 h-1.5 rounded-full bg-coral inline-block" />
+            )}
+          </Link>
         </div>
 
-        {/* Underline Tabs: Messages vs Anonymous vs Requests + Groups */}
-        <div className="flex items-center gap-4 sm:gap-6 flex-wrap">
+        {/* Folder Pill Tabs on mobile, Underline Tabs on desktop */}
+        <div className="flex items-center gap-2 md:gap-6 overflow-x-auto no-scrollbar pb-0.5 md:pb-0">
           <button
             type="button"
             onClick={() => {
               setTab("conversations");
               setActiveAnonId(null);
             }}
-            className={`relative py-2 text-sm font-medium transition-colors ${
-              tab === "conversations" ? "text-text" : "text-muted hover:text-text"
+            className={`relative shrink-0 px-3.5 md:px-0 py-1.5 md:py-2 rounded-full md:rounded-none text-xs md:text-sm font-medium transition-colors flex items-center gap-1.5 ${
+              tab === "conversations"
+                ? "bg-primary text-on-primary md:bg-transparent md:text-text"
+                : "bg-soft/70 text-muted hover:text-text md:bg-transparent"
             }`}
           >
-            <span>Connected ({conversations.length})</span>
+            <span>Chats</span>
+            {totalUnreadConnected > 0 ? (
+              <span
+                className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-semibold inline-flex items-center justify-center tabular-nums ${
+                  tab === "conversations"
+                    ? "bg-white/25 text-white md:bg-primary md:text-on-primary"
+                    : "bg-primary text-on-primary"
+                }`}
+              >
+                {totalUnreadConnected}
+              </span>
+            ) : (
+              <span className="text-[11px] opacity-75 tabular-nums">{conversations.length}</span>
+            )}
             {tab === "conversations" && (
               <motion.div
                 layoutId="messages-tab-underline"
                 transition={{ type: "spring", stiffness: 450, damping: 35 }}
-                className="absolute bottom-0 left-0 right-0 h-[2px] bg-primary rounded-full"
+                className="hidden md:block absolute bottom-0 left-0 right-0 h-[2px] bg-primary rounded-full"
               />
             )}
           </button>
@@ -596,16 +773,19 @@ function MessagesContent() {
               setTab("anonymous");
               setActiveConversationId(null);
             }}
-            className={`relative py-2 text-sm font-medium transition-colors flex items-center gap-1.5 ${
-              tab === "anonymous" ? "text-text" : "text-muted hover:text-text"
+            className={`relative shrink-0 px-3.5 md:px-0 py-1.5 md:py-2 rounded-full md:rounded-none text-xs md:text-sm font-medium transition-colors flex items-center gap-1.5 ${
+              tab === "anonymous"
+                ? "bg-primary text-on-primary md:bg-transparent md:text-text"
+                : "bg-soft/70 text-muted hover:text-text md:bg-transparent"
             }`}
           >
-            <span>Anonymous ({anonConversations.length})</span>
+            <span>Anon</span>
+            <span className="text-[11px] opacity-75 tabular-nums">{anonConversations.length}</span>
             {tab === "anonymous" && (
               <motion.div
                 layoutId="messages-tab-underline"
                 transition={{ type: "spring", stiffness: 450, damping: 35 }}
-                className="absolute bottom-0 left-0 right-0 h-[2px] bg-primary rounded-full"
+                className="hidden md:block absolute bottom-0 left-0 right-0 h-[2px] bg-primary rounded-full"
               />
             )}
           </button>
@@ -617,19 +797,23 @@ function MessagesContent() {
               setActiveConversationId(null);
               setActiveAnonId(null);
             }}
-            className={`relative py-2 text-sm font-medium transition-colors flex items-center gap-1.5 ${
-              tab === "requests" ? "text-text" : "text-muted hover:text-text"
+            className={`relative shrink-0 px-3.5 md:px-0 py-1.5 md:py-2 rounded-full md:rounded-none text-xs md:text-sm font-medium transition-colors flex items-center gap-1.5 ${
+              tab === "requests"
+                ? "bg-primary text-on-primary md:bg-transparent md:text-text"
+                : "bg-soft/70 text-muted hover:text-text md:bg-transparent"
             }`}
           >
             <span>Requests</span>
             {pendingRequests.length > 0 && (
-              <span className="w-1.5 h-1.5 rounded-full bg-coral inline-block" />
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-coral text-white text-[10px] font-semibold inline-flex items-center justify-center tabular-nums">
+                {pendingRequests.length}
+              </span>
             )}
             {tab === "requests" && (
               <motion.div
                 layoutId="messages-tab-underline"
                 transition={{ type: "spring", stiffness: 450, damping: 35 }}
-                className="absolute bottom-0 left-0 right-0 h-[2px] bg-primary rounded-full"
+                className="hidden md:block absolute bottom-0 left-0 right-0 h-[2px] bg-primary rounded-full"
               />
             )}
           </button>
@@ -637,7 +821,7 @@ function MessagesContent() {
           <Link
             prefetch={process.env.NODE_ENV === "production"}
             href="/groups"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg hairline text-xs font-medium text-text hover:bg-soft transition-colors whitespace-nowrap shrink-0"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg hairline text-xs font-medium text-text hover:bg-soft transition-colors whitespace-nowrap shrink-0"
           >
             <Users className="w-3.5 h-3.5 text-primary" />
             <span>Groups</span>
@@ -648,9 +832,9 @@ function MessagesContent() {
         </div>
       </div>
 
-      {/* Inline Error Banner */}
-      {errorMsg && (
-        <div className="p-3 rounded-xl bg-coral/10 border border-coral/30 text-coral text-xs flex items-center justify-between gap-2">
+      {/* Inline Error Banner (outside thread) */}
+      {errorMsg && !isMobileThreadOpen && (
+        <div className="mx-4 md:mx-0 mt-3 md:mt-0 p-3 rounded-xl bg-coral/10 border border-coral/30 text-coral text-xs flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
@@ -665,23 +849,22 @@ function MessagesContent() {
         </div>
       )}
 
-      {/* TWO-PANE CHAT CONTAINER (340px list + flexible thread) */}
-      <div className="hairline rounded-2xl bg-surface-elevated/40 overflow-hidden flex h-[calc(100vh-210px)] min-h-[540px] shadow-sm">
-        {/* ================= LEFT PANE: CONVERSATION LIST (340px) ================= */}
+      {/* TWO-PANE CHAT CONTAINER (edge-to-edge Telegram list + full-screen thread on mobile) */}
+      <div className="md:hairline md:rounded-2xl bg-bg md:bg-surface-elevated/40 overflow-hidden flex md:h-[calc(100vh-210px)] md:min-h-[540px] md:shadow-sm">
+        {/* ================= LEFT PANE: CONVERSATION LIST ================= */}
         <div
-          className={`w-full md:w-[340px] shrink-0 hairline-r flex flex-col bg-surface-elevated/40 ${
-            (tab === "anonymous" && activeAnonId) ||
-            (tab === "conversations" && activeConversationId)
-              ? "hidden md:flex"
-              : "flex"
+          className={`w-full md:w-[340px] shrink-0 md:hairline-r flex flex-col bg-bg md:bg-surface-elevated/40 min-h-[60vh] md:min-h-0 ${
+            isMobileThreadOpen ? "hidden md:flex" : "flex"
           }`}
         >
           {tab === "anonymous" ? (
             /* Anonymous conversations list */
-            <div className="flex-1 overflow-y-auto divide-y divide-border/60">
-              {anonConversations.length === 0 ? (
-                <div className="p-8 text-center text-xs text-muted flex flex-col items-center gap-2">
-                  <Shield className="w-6 h-6 text-muted/60 stroke-[1.5]" />
+            <div className="flex-1 overflow-y-auto divide-y divide-border/50 pb-24 md:pb-0">
+              {isLoadingList && anonConversations.length === 0 ? (
+                <div className="p-8 text-center text-xs text-muted">Loading chats...</div>
+              ) : anonConversations.length === 0 ? (
+                <div className="p-10 text-center text-xs text-muted flex flex-col items-center gap-2.5">
+                  <Shield className="w-7 h-7 text-muted/60 stroke-[1.5]" />
                   <span>No anonymous messages yet. Visit a peer&apos;s profile to send one!</span>
                 </div>
               ) : (
@@ -696,25 +879,45 @@ function MessagesContent() {
                         setActiveAnonId(c.id);
                         setCrackActive(false);
                       }}
-                      className={`w-full p-4 flex items-start gap-3 text-left transition-all ${
+                      className={`w-full px-4 py-3 md:p-4 flex items-center gap-3.5 text-left transition-colors active:bg-soft/80 ${
                         isSelected
-                          ? "bg-primary/10 border-l-[3px] border-primary"
-                          : "hover:bg-soft/40 border-l-[3px] border-transparent"
+                          ? "bg-primary/10 md:border-l-[3px] md:border-primary"
+                          : "hover:bg-soft/40 md:border-l-[3px] md:border-transparent"
                       }`}
                     >
-                      <Avatar isAnonymous size="md" />
+                      <Avatar isAnonymous size="lg" />
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between">
-                          <span className="font-sora font-semibold text-xs text-text truncate">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-sora font-semibold text-[15px] md:text-xs text-text truncate">
                             {c.partner.displayName}
                           </span>
-                          <span className="text-[10px] text-muted tabular-nums">
-                            {isEnded ? "Ended" : `${c.myMessageCount}/2 sent`}
+                          <span className="text-[11px] md:text-[10px] text-muted tabular-nums shrink-0">
+                            {c.lastMessage
+                              ? formatListTime(c.lastMessage.createdAt)
+                              : isEnded
+                              ? "Ended"
+                              : `${c.myMessageCount}/2`}
                           </span>
                         </div>
-                        <p className="text-xs text-muted truncate mt-1">
-                          {c.lastMessage?.content || "Conversation started"}
-                        </p>
+                        <div className="flex items-center justify-between gap-2 mt-0.5">
+                          <p className="text-[13px] md:text-xs text-muted truncate">
+                            {c.lastMessage?.isMine && (
+                              <span className="text-primary font-medium mr-1">You:</span>
+                            )}
+                            {c.lastMessage?.content || "Anonymous chat started"}
+                          </p>
+                          <span
+                            className={`text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0 tabular-nums ${
+                              isEnded
+                                ? "bg-soft text-muted"
+                                : c.isUnlocked
+                                ? "bg-green/15 text-green"
+                                : "bg-primary/10 text-primary"
+                            }`}
+                          >
+                            {isEnded ? "Ended" : c.isUnlocked ? "Open" : `${c.myMessageCount}/2`}
+                          </span>
+                        </div>
                       </div>
                     </button>
                   );
@@ -723,29 +926,29 @@ function MessagesContent() {
             </div>
           ) : tab === "requests" ? (
             /* Connection requests list */
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 pb-24 md:pb-4">
               {pendingRequests.length === 0 ? (
-                <div className="p-8 text-center text-xs text-muted">
+                <div className="p-10 text-center text-xs text-muted">
                   No pending connection requests.
                 </div>
               ) : (
                 pendingRequests.map((req) => (
-                  <div key={req.id} className="hairline rounded-xl p-3 bg-surface-elevated space-y-3">
-                    <div className="flex items-center gap-2.5">
+                  <div key={req.id} className="hairline rounded-2xl p-3.5 bg-surface-elevated space-y-3">
+                    <div className="flex items-center gap-3">
                       <Avatar
                         name={req.sender.displayName}
                         username={req.sender.username}
                         src={req.sender.avatarUrl}
-                        size="sm"
+                        size="md"
                       />
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <Link
                           href={`/u/${req.sender.username}`}
-                          className="font-sora font-semibold text-xs text-text hover:text-primary truncate block"
+                          className="font-sora font-semibold text-sm md:text-xs text-text hover:text-primary truncate block"
                         >
                           {req.sender.displayName}
                         </Link>
-                        <p className="text-[11px] text-muted truncate">
+                        <p className="text-xs md:text-[11px] text-muted truncate">
                           @{req.sender.username} · {req.sender.department || "Student"}
                         </p>
                       </div>
@@ -755,7 +958,7 @@ function MessagesContent() {
                         type="button"
                         disabled={respondingReqId === req.id}
                         onClick={() => handleRespondRequest(req.id, "ACCEPT")}
-                        className="flex-1 py-1 rounded-full bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover disabled:opacity-50 transition-colors shadow-sm"
+                        className="flex-1 py-2 md:py-1.5 rounded-full bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover disabled:opacity-50 active:scale-95 transition"
                       >
                         {respondingReqId === req.id ? "..." : "Accept"}
                       </button>
@@ -763,7 +966,7 @@ function MessagesContent() {
                         type="button"
                         disabled={respondingReqId === req.id}
                         onClick={() => handleRespondRequest(req.id, "REJECT")}
-                        className="flex-1 py-1 rounded-full border border-border text-xs text-muted hover:text-coral disabled:opacity-50 transition-colors"
+                        className="flex-1 py-2 md:py-1.5 rounded-full border border-border text-xs text-muted hover:text-coral disabled:opacity-50 active:scale-95 transition"
                       >
                         Decline
                       </button>
@@ -773,15 +976,18 @@ function MessagesContent() {
               )}
             </div>
           ) : (
-            /* Connected chats list */
-            <div className="flex-1 overflow-y-auto divide-y divide-border/60">
-              {conversations.length === 0 ? (
-                <div className="p-8 text-center text-xs text-muted">
-                  No connected chats yet. Connect with classmates from the Explore directory!
+            /* Connected chats list (Telegram edge-to-edge on mobile) */
+            <div className="flex-1 overflow-y-auto divide-y divide-border/50 pb-24 md:pb-0">
+              {isLoadingList && conversations.length === 0 ? (
+                <div className="p-8 text-center text-xs text-muted">Loading chats...</div>
+              ) : conversations.length === 0 ? (
+                <div className="p-10 text-center text-xs text-muted">
+                  No connected chats yet. Connect with classmates from Explore!
                 </div>
               ) : (
                 conversations.map((c) => {
                   const isSelected = activeConversationId === c.id;
+                  const hasUnread = (c.unreadCount || 0) > 0;
                   return (
                     <button
                       key={c.id}
@@ -789,33 +995,63 @@ function MessagesContent() {
                       onClick={() => {
                         setActiveConversationId(c.id);
                         setCrackActive(false);
+                        if (hasUnread) {
+                          setConversations((prev) =>
+                            prev.map((item) =>
+                              item.id === c.id ? { ...item, unreadCount: 0 } : item
+                            )
+                          );
+                        }
                       }}
-                      className={`w-full p-4 flex items-start gap-3 text-left transition-all ${
+                      className={`w-full px-4 py-3 md:p-4 flex items-center gap-3.5 text-left transition-colors active:bg-soft/80 ${
                         isSelected
-                          ? "bg-primary/10 border-l-[3px] border-primary"
-                          : "hover:bg-soft/40 border-l-[3px] border-transparent"
+                          ? "bg-primary/10 md:border-l-[3px] md:border-primary"
+                          : "hover:bg-soft/40 md:border-l-[3px] md:border-transparent"
                       }`}
                     >
                       <Avatar
                         name={c.peer.displayName}
                         username={c.peer.username}
                         src={c.peer.avatarUrl}
-                        size="md"
+                        size="lg"
                       />
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between">
-                          <span className="font-sora font-semibold text-xs text-text truncate">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-sora font-semibold text-[15px] md:text-xs text-text truncate">
                             {c.peer.displayName}
                           </span>
                           {c.lastMessage && (
-                            <span className="text-[10px] text-muted tabular-nums">
-                              {formatRelativeTime(c.lastMessage.createdAt)}
+                            <span
+                              className={`text-[11px] md:text-[10px] tabular-nums shrink-0 ${
+                                hasUnread ? "text-primary font-semibold" : "text-muted"
+                              }`}
+                            >
+                              {formatListTime(c.lastMessage.createdAt)}
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-muted truncate mt-1">
-                          {c.lastMessage?.content || "Conversation started"}
-                        </p>
+                        <div className="flex items-center justify-between gap-2 mt-0.5">
+                          <p
+                            className={`text-[13px] md:text-xs truncate flex items-center gap-1 ${
+                              hasUnread ? "text-text font-medium" : "text-muted"
+                            }`}
+                          >
+                            {c.lastMessage?.isSender &&
+                              (c.lastMessage.isRead ? (
+                                <CheckCheck className="w-3.5 h-3.5 text-primary shrink-0" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5 text-muted shrink-0" />
+                              ))}
+                            <span className="truncate">
+                              {c.lastMessage?.content || "Tap to say hi!"}
+                            </span>
+                          </p>
+                          {hasUnread && (
+                            <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-primary text-on-primary text-[11px] font-semibold inline-flex items-center justify-center tabular-nums shrink-0">
+                              {c.unreadCount}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </button>
                   );
@@ -825,15 +1061,13 @@ function MessagesContent() {
           )}
         </div>
 
-        {/* ================= RIGHT PANE: THREAD VIEW (Flexible & Bounded) ================= */}
+        {/* ================= RIGHT PANE: THREAD VIEW (Full-screen Telegram overlay on mobile) ================= */}
         <div
-          className={`flex-1 flex flex-col bg-surface-elevated min-w-0 relative overflow-hidden ${
-            (tab === "anonymous" && !activeAnonId) ||
-            (tab === "conversations" && !activeConversationId) ||
-            tab === "requests"
-              ? "hidden md:flex items-center justify-center"
-              : "flex"
-          }`}
+          className={`${
+            isMobileThreadOpen
+              ? "fixed inset-0 z-50 md:static md:z-auto flex flex-col h-[100dvh] md:h-auto"
+              : "hidden md:flex items-center justify-center flex-col relative"
+          } flex-1 bg-bg md:bg-surface-elevated min-w-0 overflow-hidden`}
         >
           {/* Glass Crack Procedural Fracturing Overlay */}
           <GlassCrackOverlay
@@ -851,39 +1085,42 @@ function MessagesContent() {
           {tab === "anonymous" && activeAnonDetail ? (
             /* Anonymous Chat Thread */
             <>
-              {/* Header */}
-              <div className="hairline-b p-3.5 px-5 flex items-center justify-between bg-surface-elevated/70 backdrop-blur-sm z-10">
-                <div className="flex items-center gap-3">
+              {/* Telegram Header */}
+              <div className="shrink-0 hairline-b px-2.5 md:px-5 py-2.5 flex items-center justify-between bg-surface-elevated/95 backdrop-blur-sm z-10">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
+                    aria-label="Back to inbox"
                     onClick={() => setActiveAnonId(null)}
-                    className="md:hidden p-1.5 text-muted hover:text-text"
+                    className="md:hidden p-2 -ml-1 rounded-full text-text hover:bg-soft active:scale-95 transition shrink-0"
                   >
                     <ArrowLeft className="w-5 h-5" />
                   </button>
                   <Avatar isAnonymous size="sm" />
-                  <div>
-                    <h2 className="font-sora font-semibold text-xs text-text">
+                  <div className="min-w-0">
+                    <h2 className="font-sora font-semibold text-sm md:text-xs text-text truncate">
                       {activeAnonDetail.conversation.partner.displayName}
                     </h2>
-                    <p className="text-[11px] text-muted">
-                      {activeAnonDetail.conversation.role === "INITIATOR"
-                        ? "You initiated this anonymous note"
-                        : "Anonymous message received"}
+                    <p className="text-[11px] text-muted truncate">
+                      {activeAnonDetail.conversation.status !== "ACTIVE"
+                        ? "Conversation ended"
+                        : activeAnonDetail.conversation.isUnlocked
+                        ? "Unlocked · Anonymous"
+                        : `${activeAnonDetail.conversation.myMessageCount}/2 messages sent`}
                     </p>
                   </div>
                 </div>
 
                 {activeAnonDetail.conversation.status === "ACTIVE" && (
                   confirmBlockTarget === "anon" ? (
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         disabled={isBlocking}
                         onClick={handleBlockAnon}
-                        className="text-xs font-medium bg-coral text-white px-3 py-1 rounded-full hover:opacity-90 disabled:opacity-50 transition-opacity"
+                        className="text-xs font-medium bg-coral text-white px-3 py-1 rounded-full hover:opacity-90 disabled:opacity-50"
                       >
-                        {isBlocking ? "Blocking..." : "Confirm Block"}
+                        {isBlocking ? "..." : "Block"}
                       </button>
                       <button
                         type="button"
@@ -898,54 +1135,74 @@ function MessagesContent() {
                     <button
                       type="button"
                       onClick={() => setConfirmBlockTarget("anon")}
-                      className="text-xs text-muted hover:text-coral transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-coral/10"
+                      className="text-xs text-muted hover:text-coral transition-colors flex items-center gap-1.5 p-2 md:px-2.5 md:py-1 rounded-full hover:bg-coral/10 shrink-0"
+                      title="Block anonymous sender"
                     >
-                      <Ban className="w-3.5 h-3.5" />
-                      <span>Block</span>
+                      <Ban className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                      <span className="hidden md:inline">Block</span>
                     </button>
                   )
                 )}
               </div>
 
-              {/* Status Strip */}
-              <div className="hairline-b px-5 py-2 bg-soft/20 text-[11px] text-muted flex items-center justify-between">
+              {/* Inline error inside mobile overlay */}
+              {errorMsg && isMobileThreadOpen && (
+                <div className="shrink-0 px-3 py-2 bg-coral/10 border-b border-coral/25 text-coral text-xs flex items-center justify-between gap-2">
+                  <span className="truncate">{errorMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => setErrorMsg(null)}
+                    className="font-medium shrink-0"
+                  >
+                    OK
+                  </button>
+                </div>
+              )}
+
+              {/* Subtle privacy bar */}
+              <div className="shrink-0 hairline-b px-4 py-1.5 bg-soft/60 text-[11px] text-muted flex items-center justify-between">
                 <span>
                   {activeAnonDetail.conversation.status !== "ACTIVE"
-                    ? "Conversation concluded"
+                    ? "Archived"
                     : activeAnonDetail.conversation.isUnlocked
-                    ? "Unlimited messaging unlocked"
-                    : `${activeAnonDetail.conversation.myMessageCount} of 2 messages sent`}
+                    ? "Mutual unlock active"
+                    : "Anonymous 2-message intro"}
                 </span>
                 <span className="flex items-center gap-1">
                   <Shield className="w-3 h-3 text-primary" />
-                  <span>Protected by CampusLoop</span>
+                  <span>Protected</span>
                 </span>
               </div>
 
-              {/* Messages Body */}
-              <div className="flex-1 p-5 overflow-y-auto space-y-4">
+              {/* Messages Body (Telegram style bubbles) */}
+              <div className="flex-1 px-3 md:px-5 py-3 overflow-y-auto space-y-1.5 bg-soft/50 dark:bg-bg/70 overscroll-contain">
                 {activeAnonDetail.messages.map((m) => (
                   <div
                     key={m.id}
                     className={`flex flex-col ${m.isMine ? "items-end" : "items-start"}`}
                   >
                     {!m.isMine && (
-                      <span className="text-[10px] text-muted mb-1 px-1 font-medium">
+                      <span className="text-[10px] text-primary mb-0.5 px-2 font-medium">
                         {m.senderLabel}
                       </span>
                     )}
                     <div
-                      className={`px-4 py-2.5 text-sm leading-relaxed max-w-[80%] whitespace-pre-wrap ${
+                      className={`px-3.5 py-2 text-[15px] md:text-sm leading-snug max-w-[82%] md:max-w-[75%] break-words shadow-sm ${
                         m.isMine
-                          ? "bg-primary text-on-primary rounded-2xl rounded-br-xs shadow-sm"
-                          : "bg-surface-elevated hairline text-text rounded-2xl rounded-bl-xs shadow-sm"
+                          ? "bg-primary text-on-primary rounded-[18px] rounded-br-[4px]"
+                          : "bg-surface-elevated border border-border/60 text-text rounded-[18px] rounded-bl-[4px]"
                       }`}
                     >
-                      {m.content}
+                      <span className="whitespace-pre-wrap">{m.content}</span>
+                      <span
+                        className={`inline-flex items-center gap-0.5 float-right ml-2.5 mt-1.5 text-[10px] leading-none tabular-nums ${
+                          m.isMine ? "opacity-75" : "text-muted"
+                        }`}
+                      >
+                        {formatChatTime(m.createdAt)}
+                        {m.isMine && <Check className="w-3 h-3" />}
+                      </span>
                     </div>
-                    <span className="text-[10px] text-muted mt-1 px-1 tabular-nums">
-                      {formatRelativeTime(m.createdAt)}
-                    </span>
                   </div>
                 ))}
 
@@ -954,7 +1211,7 @@ function MessagesContent() {
                   !activeAnonDetail.conversation.isUnlocked &&
                   (activeAnonDetail.conversation.myMessageCount >= 2 ||
                     activeAnonDetail.conversation.otherMessageCount >= 2) && (
-                    <div className="hairline rounded-2xl p-4 bg-soft/40 space-y-3 my-4">
+                    <div className="hairline rounded-2xl p-4 bg-surface-elevated space-y-3 my-3">
                       <div className="flex items-start gap-2.5">
                         <Lock className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                         <div>
@@ -962,7 +1219,7 @@ function MessagesContent() {
                             Message limit reached (2/2)
                           </h4>
                           <p className="text-xs text-muted mt-0.5 leading-relaxed">
-                            Enjoying this anonymous conversation? Continue Anonymously. Both participants must agree to unlock.
+                            Continue anonymously? Both people must agree to unlock unlimited chat.
                           </p>
                         </div>
                       </div>
@@ -983,13 +1240,13 @@ function MessagesContent() {
                             disabled={consentActionLoading}
                             className="px-4 py-2 rounded-full border border-border text-xs text-muted hover:text-coral transition-colors"
                           >
-                            Decline & End
+                            Decline
                           </button>
                         </div>
                       ) : (
                         <div className="p-2.5 rounded-xl bg-primary/10 text-primary text-xs flex items-center gap-2">
                           <Clock className="w-3.5 h-3.5 shrink-0" />
-                          <span>You agreed! Awaiting peer&apos;s consent to unlock.</span>
+                          <span>You agreed! Waiting for peer&apos;s consent to unlock.</span>
                         </div>
                       )}
                     </div>
@@ -997,16 +1254,16 @@ function MessagesContent() {
 
                 {/* Unlocked banner */}
                 {activeAnonDetail.conversation.isUnlocked && (
-                  <div className="p-3 rounded-xl bg-green/10 text-green text-xs flex items-center gap-2">
+                  <div className="p-2.5 my-2 rounded-xl bg-green/10 text-green text-xs flex items-center justify-center gap-2">
                     <Unlock className="w-3.5 h-3.5" />
-                    <span>Mutual consent granted! Unlimited messages unlocked.</span>
+                    <span>Mutual consent granted · Unlimited chat unlocked</span>
                   </div>
                 )}
 
                 {/* Ended or Blocked banner */}
                 {(activeAnonDetail.conversation.status === "ENDED" ||
                   activeAnonDetail.conversation.status === "BLOCKED") && (
-                  <div className="p-3 rounded-xl bg-coral/10 border border-coral/20 text-coral text-xs flex items-center gap-2">
+                  <div className="p-2.5 my-2 rounded-xl bg-coral/10 border border-coral/20 text-coral text-xs flex items-center justify-center gap-2">
                     <Ban className="w-3.5 h-3.5" />
                     <span>
                       {activeAnonDetail.conversation.status === "BLOCKED"
@@ -1019,9 +1276,12 @@ function MessagesContent() {
                 <div ref={anonMessagesEndRef} />
               </div>
 
-              {/* Composer */}
+              {/* Sticky Telegram Composer */}
               {activeAnonDetail.conversation.status === "ACTIVE" ? (
-                <form onSubmit={handleSendAnonMessage} className="hairline-t p-3.5 px-5 flex items-center gap-2 bg-surface-elevated/70">
+                <form
+                  onSubmit={handleSendAnonMessage}
+                  className="shrink-0 hairline-t px-3 md:px-4 py-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex items-center gap-2 bg-surface-elevated"
+                >
                   <input
                     type="text"
                     disabled={
@@ -1033,76 +1293,84 @@ function MessagesContent() {
                     placeholder={
                       !activeAnonDetail.conversation.isUnlocked &&
                       activeAnonDetail.conversation.myMessageCount >= 2
-                        ? "Limit reached · Awaiting mutual consent"
-                        : "Type your message..."
+                        ? "Awaiting mutual consent..."
+                        : "Message..."
                     }
-                    className="flex-1 rounded-full border border-input-border bg-input-bg px-4 py-2.5 text-sm text-input-text placeholder:text-input-placeholder focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-50 transition"
+                    className="flex-1 rounded-full border border-input-border bg-input-bg px-4 py-2.5 text-[16px] md:text-sm text-input-text placeholder:text-input-placeholder focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-50 transition"
                   />
                   <button
                     type="submit"
+                    aria-label="Send message"
                     disabled={
-                      isSendingAnon ||
                       !newAnonMessage.trim() ||
                       (!activeAnonDetail.conversation.isUnlocked &&
                         activeAnonDetail.conversation.myMessageCount >= 2)
                     }
-                    className="p-2.5 rounded-full bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-50 transition-colors shadow-sm"
+                    className="w-10 h-10 shrink-0 rounded-full bg-primary text-on-primary flex items-center justify-center hover:bg-primary-hover disabled:opacity-45 active:scale-95 transition shadow-sm"
                   >
-                    <Send className="w-4 h-4" />
+                    <Send className="w-4 h-4 -ml-0.5" />
                   </button>
                 </form>
               ) : (
-                <div className="hairline-t p-3 px-5 text-center text-xs text-muted bg-soft/20">
+                <div className="shrink-0 hairline-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-xs text-muted bg-soft/40">
                   Conversation concluded · Messages archived
                 </div>
               )}
             </>
           ) : tab === "conversations" && activeConversation ? (
-            /* Connected Chat Thread */
+            /* Connected Chat Thread (Telegram-style on mobile) */
             <>
-              {/* Header */}
-              <div className="hairline-b p-3.5 px-5 flex items-center justify-between bg-surface-elevated/70 backdrop-blur-sm z-10">
-                <div className="flex items-center gap-3">
+              {/* Telegram Header */}
+              <div className="shrink-0 hairline-b px-2.5 md:px-5 py-2.5 flex items-center justify-between bg-surface-elevated/95 backdrop-blur-sm z-10">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
+                    aria-label="Back to inbox"
                     onClick={() => setActiveConversationId(null)}
-                    className="md:hidden p-1.5 text-muted hover:text-text"
+                    className="md:hidden p-2 -ml-1 rounded-full text-text hover:bg-soft active:scale-95 transition shrink-0"
                   >
                     <ArrowLeft className="w-5 h-5" />
                   </button>
-                  <Avatar
-                    name={activeConversation.peer.displayName}
-                    username={activeConversation.peer.username}
-                    src={activeConversation.peer.avatarUrl}
-                    size="sm"
-                  />
-                  <div>
-                    <h2 className="font-sora font-semibold text-xs text-text">
-                      {activeConversation.peer.displayName}
-                    </h2>
-                    <p className="text-[11px] text-muted">
-                      @{activeConversation.peer.username}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3">
                   <Link
                     href={`/u/${activeConversation.peer.username}`}
-                    className="text-xs text-primary hover:underline font-medium"
+                    className="flex items-center gap-2.5 min-w-0"
                   >
-                    View Profile
+                    <Avatar
+                      name={activeConversation.peer.displayName}
+                      username={activeConversation.peer.username}
+                      src={activeConversation.peer.avatarUrl}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <h2 className="font-sora font-semibold text-sm md:text-xs text-text truncate">
+                        {activeConversation.peer.displayName}
+                      </h2>
+                      <p className="text-[11px] text-muted truncate">
+                        @{activeConversation.peer.username}
+                      </p>
+                    </div>
+                  </Link>
+                </div>
+
+                <div className="flex items-center gap-1 md:gap-2 shrink-0">
+                  <Link
+                    href={`/u/${activeConversation.peer.username}`}
+                    className="p-2 md:px-2.5 md:py-1 rounded-full text-xs text-primary hover:bg-primary/10 font-medium flex items-center gap-1 transition-colors"
+                    title="View profile"
+                  >
+                    <User className="w-4 h-4 md:hidden" />
+                    <span className="hidden md:inline">View Profile</span>
                   </Link>
                   {!activeConversation.isBlocked && (
                     confirmBlockTarget === "connected" ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           disabled={isBlocking}
                           onClick={handleBlockConnected}
-                          className="text-xs font-medium bg-coral text-white px-3 py-1 rounded-full hover:opacity-90 disabled:opacity-50 transition-opacity"
+                          className="text-xs font-medium bg-coral text-white px-3 py-1 rounded-full hover:opacity-90 disabled:opacity-50"
                         >
-                          {isBlocking ? "Blocking..." : "Confirm Block"}
+                          {isBlocking ? "..." : "Block"}
                         </button>
                         <button
                           type="button"
@@ -1117,80 +1385,121 @@ function MessagesContent() {
                       <button
                         type="button"
                         onClick={() => setConfirmBlockTarget("connected")}
-                        className="text-xs text-muted hover:text-coral transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-coral/10"
+                        className="text-xs text-muted hover:text-coral transition-colors flex items-center gap-1.5 p-2 md:px-2.5 md:py-1 rounded-full hover:bg-coral/10"
                         title="Block user"
                       >
-                        <Ban className="w-3.5 h-3.5" />
-                        <span>Block</span>
+                        <Ban className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                        <span className="hidden md:inline">Block</span>
                       </button>
                     )
                   )}
                 </div>
               </div>
 
-              {/* Messages Body */}
-              <div className="flex-1 p-5 overflow-y-auto space-y-4">
+              {/* Inline error inside mobile overlay */}
+              {errorMsg && isMobileThreadOpen && (
+                <div className="shrink-0 px-3 py-2 bg-coral/10 border-b border-coral/25 text-coral text-xs flex items-center justify-between gap-2">
+                  <span className="truncate">{errorMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => setErrorMsg(null)}
+                    className="font-medium shrink-0"
+                  >
+                    OK
+                  </button>
+                </div>
+              )}
+
+              {/* Messages Body (Telegram bubbles with inline time + read ticks) */}
+              <div className="flex-1 px-3 md:px-5 py-3 overflow-y-auto space-y-1.5 bg-soft/50 dark:bg-bg/70 overscroll-contain">
                 {activeConversation.messages.length === 0 ? (
-                  <div className="m-auto text-center p-8 text-xs text-muted">
+                  <div className="m-auto text-center py-12 px-6 text-xs text-muted">
                     Connected! Say hello to {activeConversation.peer.displayName}.
                   </div>
                 ) : (
                   activeConversation.messages.map((m) => (
                     <div
                       key={m.id}
-                      className={`flex flex-col ${m.isSender ? "items-end" : "items-start"}`}
+                      className={`flex ${m.isSender ? "justify-end" : "justify-start"}`}
                     >
                       <div
-                        className={`px-4 py-2.5 text-sm leading-relaxed max-w-[80%] whitespace-pre-wrap ${
+                        className={`px-3.5 py-2 text-[15px] md:text-sm leading-snug max-w-[82%] md:max-w-[75%] break-words shadow-sm ${
                           m.isSender
-                            ? "bg-primary text-on-primary rounded-2xl rounded-br-xs shadow-sm"
-                            : "bg-surface-elevated hairline text-text rounded-2xl rounded-bl-xs shadow-sm"
+                            ? "bg-primary text-on-primary rounded-[18px] rounded-br-[4px]"
+                            : "bg-surface-elevated border border-border/60 text-text rounded-[18px] rounded-bl-[4px]"
                         }`}
                       >
-                        {m.content}
+                        <span className="whitespace-pre-wrap">{m.content}</span>
+                        <span
+                          className={`inline-flex items-center gap-0.5 float-right ml-2.5 mt-1.5 text-[10px] leading-none tabular-nums ${
+                            m.isSender ? "opacity-80" : "text-muted"
+                          }`}
+                        >
+                          <span>{formatChatTime(m.createdAt)}</span>
+                          {m.isSender &&
+                            (m.isRead ? (
+                              <CheckCheck className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <Check className="w-3 h-3 shrink-0" />
+                            ))}
+                        </span>
                       </div>
-                      <span className="text-[10px] text-muted mt-1 px-1 tabular-nums flex items-center gap-1">
-                        <span>{formatRelativeTime(m.createdAt)}</span>
-                        {m.isSender && (
-                          m.isRead ? (
-                            <CheckCheck className="w-3 h-3 text-primary shrink-0" />
-                          ) : (
-                            <Check className="w-3 h-3 text-muted shrink-0" />
-                          )
-                        )}
-                      </span>
                     </div>
                   ))
                 )}
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Composer */}
+              {/* Sticky Telegram Composer */}
               {activeConversation.isBlocked ? (
-                <div className="hairline-t p-3.5 px-5 text-center text-xs text-coral bg-coral/10 flex items-center justify-center gap-2">
+                <div className="shrink-0 hairline-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-xs text-coral bg-coral/10 flex items-center justify-center gap-2">
                   <Ban className="w-3.5 h-3.5 shrink-0" />
                   <span>Messaging is unavailable because one of you has blocked the other.</span>
                 </div>
               ) : (
-                <form onSubmit={handleSendMessage} className="hairline-t p-3.5 px-5 flex items-center gap-2 bg-surface-elevated/70">
+                <form
+                  onSubmit={handleSendMessage}
+                  className="shrink-0 hairline-t px-3 md:px-4 py-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex items-center gap-2 bg-surface-elevated"
+                >
                   <input
                     type="text"
                     maxLength={2000}
                     value={newMessage}
                     onChange={(e) => setNewMessage(e.target.value)}
-                    placeholder={`Message @${activeConversation.peer.username}...`}
-                    className="flex-1 rounded-full border border-input-border bg-input-bg px-4 py-2.5 text-sm text-input-text placeholder:text-input-placeholder focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition"
+                    placeholder="Message..."
+                    className="flex-1 rounded-full border border-input-border bg-input-bg px-4 py-2.5 text-[16px] md:text-sm text-input-text placeholder:text-input-placeholder focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition"
                   />
                   <button
                     type="submit"
-                    disabled={isSending || !newMessage.trim()}
-                    className="p-2.5 rounded-full bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-50 transition-colors shadow-sm"
+                    aria-label="Send message"
+                    disabled={!newMessage.trim()}
+                    className="w-10 h-10 shrink-0 rounded-full bg-primary text-on-primary flex items-center justify-center hover:bg-primary-hover disabled:opacity-45 active:scale-95 transition shadow-sm"
                   >
-                    <Send className="w-4 h-4" />
+                    <Send className="w-4 h-4 -ml-0.5" />
                   </button>
                 </form>
               )}
             </>
+          ) : isMobileThreadOpen ? (
+            <div className="flex-1 flex flex-col">
+              <div className="shrink-0 hairline-b px-2.5 py-2.5 flex items-center gap-2 bg-surface-elevated">
+                <button
+                  type="button"
+                  aria-label="Back to inbox"
+                  onClick={() => {
+                    setActiveConversationId(null);
+                    setActiveAnonId(null);
+                  }}
+                  className="p-2 -ml-1 rounded-full text-text hover:bg-soft"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <span className="text-sm font-medium text-muted">Loading chat...</span>
+              </div>
+              <div className="flex-1 flex items-center justify-center text-xs text-muted">
+                Opening conversation...
+              </div>
+            </div>
           ) : (
             <div className="m-auto text-center p-8 text-muted space-y-2">
               <MessageSquare className="w-8 h-8 text-muted/60 mx-auto stroke-[1.5]" />

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { safeParseJson, verifySameOrigin } from "@/lib/security";
+import { invalidateServerCache } from "@/lib/server-cache";
 
 export async function POST(
   req: Request,
@@ -69,6 +70,8 @@ export async function POST(
         pollOptionId,
       },
     });
+
+    invalidateServerCache("posts:");
 
     // Calculate updated poll results
     const updatedOptions = await prisma.pollOption.findMany({

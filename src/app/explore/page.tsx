@@ -2,9 +2,8 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { siteConfig } from "@/config/site";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import ProfileCard from "@/components/profile/ProfileCard";
-import { motion } from "framer-motion";
 import { getCached, setCached } from "@/lib/fast-cache";
 
 export default function ExplorePage() {
@@ -71,13 +70,9 @@ export default function ExplorePage() {
   }, [searchQuery, selectedCollege, selectedDept, selectedYear]);
 
   return (
-    <div className="max-w-6xl mx-auto px-6 md:px-10 py-10 md:py-14 flex flex-col gap-8">
-      {/* Page Header */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-      >
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 md:px-10 py-8 md:py-12 flex flex-col gap-6 md:gap-8">
+      {/* Page Header — 0ms instant mount */}
+      <div>
         <p className="text-xs font-medium text-primary mb-2">
           Multi-Campus Directory
         </p>
@@ -87,7 +82,7 @@ export default function ExplorePage() {
         <p className="text-sm text-muted mt-2 max-w-xl leading-relaxed">
           Discover peers across colleges and universities, find project collaborators, and browse campus reputation profiles.
         </p>
-      </motion.div>
+      </div>
 
       {/* Search & Filters Controls */}
       <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
@@ -98,8 +93,18 @@ export default function ExplorePage() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by name, @username, college, or interest..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-input-border bg-input-bg focus:border-input-border-focus focus:outline-none focus:ring-2 focus:ring-primary/20 text-sm text-input-text placeholder:text-input-placeholder transition-all"
+            className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-input-border bg-input-bg focus:border-input-border-focus focus:outline-none focus:ring-2 focus:ring-primary/20 text-sm text-input-text placeholder:text-input-placeholder transition-all"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-muted hover:text-text hover:bg-soft transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         <select
@@ -142,7 +147,27 @@ export default function ExplorePage() {
         </select>
       </div>
 
-      <div className="hairline-b" />
+      <div className="hairline-b pb-3 flex items-center justify-between text-xs text-muted">
+        <span className="tabular-nums">
+          {isLoading
+            ? "Loading directory..."
+            : `Showing ${students.length} student${students.length === 1 ? "" : "s"}`}
+        </span>
+        {(searchQuery || selectedCollege || selectedDept || selectedYear) && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery("");
+              setSelectedCollege("");
+              setSelectedDept("");
+              setSelectedYear("");
+            }}
+            className="text-primary hover:underline font-medium"
+          >
+            Reset filters
+          </button>
+        )}
+      </div>
 
       {errorMsg && (
         <div className="p-3.5 rounded-xl bg-coral/10 border border-coral/30 text-coral text-xs">

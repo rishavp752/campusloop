@@ -19,8 +19,8 @@ export default async function AuthenticatedHomePage() {
     redirect("/login");
   }
 
-  // Fetch all home feed data in a single parallel batch (eliminates serial DB waterfalls)
-  const [userGreenVotes, userRedVotes, userSecretLovers, peerUsers, posts, userVotes, userReactions] =
+  // Fetch all home feed data in a parallel batch (eliminates serial DB waterfalls)
+  const [userGreenVotes, userRedVotes, userSecretLovers, peerUsers, posts] =
     await Promise.all([
       prisma.vote.count({ where: { targetUserId: currentUser.id, type: "GREEN" } }),
       prisma.vote.count({ where: { targetUserId: currentUser.id, type: "RED" } }),
@@ -66,15 +66,28 @@ export default async function AuthenticatedHomePage() {
           },
         },
       }),
-      prisma.pollVote.findMany({
-        where: { userId: currentUser.id },
-        select: { pollId: true, pollOptionId: true },
-      }),
-      prisma.postReaction.findMany({
-        where: { userId: currentUser.id },
-        select: { postId: true, emojiType: true },
-      }),
     ]);
+
+  // Scope user-specific reaction and poll-vote lookups strictly to the 10 fetched posts/polls
+  const fetchedPostIds = posts.map((p) => p.id);
+  const fetchedPollIds = posts
+    .map((p) => p.poll?.id)
+    .filter((id): id is string => Boolean(id));
+
+  const [userVotes, userReactions] = await Promise.all([
+    fetchedPollIds.length > 0
+      ? prisma.pollVote.findMany({
+          where: { userId: currentUser.id, pollId: { in: fetchedPollIds } },
+          select: { pollId: true, pollOptionId: true },
+        })
+      : Promise.resolve([]),
+    fetchedPostIds.length > 0
+      ? prisma.postReaction.findMany({
+          where: { userId: currentUser.id, postId: { in: fetchedPostIds } },
+          select: { postId: true, emojiType: true },
+        })
+      : Promise.resolve([]),
+  ]);
 
   const userRating = calculateRating(userGreenVotes, userRedVotes);
 
@@ -143,7 +156,7 @@ export default async function AuthenticatedHomePage() {
       username: u.username,
       displayName: u.profile?.displayName || u.username,
       bio: u.profile?.bio || "",
-      college: u.profile?.college || "CampusLoop Member",
+      college: u.profile?.college || "Hive Member",
       department: u.profile?.department || "Student",
       academicYear: u.profile?.academicYear || "Student",
       avatarUrl: u.profile?.avatarUrl,
@@ -165,12 +178,25 @@ export default async function AuthenticatedHomePage() {
   }
 
   const formattedPosts = posts.map((post) => {
-    const reactionCounts: Record<string, number> = { FIRE: 0, LOVE: 0, HAHA: 0 };
+    const reactionCounts: Record<string, number> = {
+      FIRE: 0,
+      LOVE: 0,
+      HAHA: 0,
+      LAUGH: 0,
+      SKULL: 0,
+      HEART: 0,
+      EYES: 0,
+    };
     for (const r of post.reactions) {
-      if (reactionCounts[r.emojiType] !== undefined) reactionCounts[r.emojiType]++;
-      // Fallback for legacy reactions
-      else if (r.emojiType === "LAUGH") reactionCounts.HAHA = (reactionCounts.HAHA || 0) + 1;
-      else if (r.emojiType === "HEART") reactionCounts.LOVE = (reactionCounts.LOVE || 0) + 1;
+      if (r.emojiType === "LAUGH" || r.emojiType === "HAHA") {
+        reactionCounts.HAHA++;
+        reactionCounts.LAUGH++;
+      } else if (r.emojiType === "HEART" || r.emojiType === "LOVE") {
+        reactionCounts.LOVE++;
+        reactionCounts.HEART++;
+      } else if (reactionCounts[r.emojiType] !== undefined) {
+        reactionCounts[r.emojiType]++;
+      }
     }
 
     let pollData = null;
@@ -291,21 +317,21 @@ export default async function AuthenticatedHomePage() {
           <HomeDualFeed initialCards={deckCards} posts={formattedPosts} />
         </section>
 
-        {/* RIGHT COLUMN: 230px (New Campus Buzz CTA + Buggy Blitz + Suggested Students) */}
+        {/* RIGHT COLUMN: 230px (New Hive Buzz CTA + Buggy Blitz + Suggested Students) */}
         <aside className="w-[230px] shrink-0 flex flex-col">
           {/* Primary CTA pill button */}
           <NewBuzzButton />
 
-          {/* Buggy Blitz Arcade Launch Card */}
+          {/* Buggy Blitz Arcade Launch Card — never eagerly prefetch heavy 3D /race bundle */}
           <Link
-            prefetch={process.env.NODE_ENV === "production"}
+            prefetch={false}
             href="/race"
-            className="mt-4 group rounded-2xl border border-border bg-surface-elevated p-4 hover:border-primary transition-all block"
+            className="mt-4 group rounded-2xl border border-border bg-surface-elevated p-4 hover:border-amber-400/60 transition-all block relative overflow-hidden"
           >
-            <div className="flex items-center justify-between text-primary mb-1.5">
+            <div className="flex items-center justify-between text-amber-500 dark:text-amber-400 mb-1.5">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold uppercase tracking-wider">
                 <Gamepad2 className="w-3.5 h-3.5" />
-                <span>Arcade</span>
+                <span>Arcade · 4 Tracks</span>
               </span>
               <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
             </div>
@@ -419,26 +445,26 @@ export default async function AuthenticatedHomePage() {
           </div>
         </div>
 
-        {/* Mobile Buggy Blitz Quick Launch */}
+        {/* Mobile Buggy Blitz Quick Launch — never eagerly prefetch heavy 3D /race bundle */}
         <Link
-          prefetch={process.env.NODE_ENV === "production"}
+          prefetch={false}
           href="/race"
-          className="mb-6 rounded-2xl border border-border bg-surface-elevated p-4 flex items-center justify-between gap-3 hover:border-primary transition-colors"
+          className="mb-6 rounded-2xl border border-border bg-surface-elevated p-4 flex items-center justify-between gap-3 hover:border-amber-400/60 transition-colors"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
               <Gamepad2 className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <p className="font-display font-bold text-sm text-text">
-                Buggy Blitz · Multiplayer Race
+                Buggy Blitz · 4 Tracks
               </p>
               <p className="text-xs text-muted truncate">
-                Play solo vs bots or invite campus friends
+                Landscape fullscreen racing · solo or live rooms
               </p>
             </div>
           </div>
-          <ArrowRight className="w-4 h-4 text-primary shrink-0" />
+          <ArrowRight className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
         </Link>
 
         {/* Suggested Students Horizontal Scroll on Mobile */}

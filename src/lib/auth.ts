@@ -201,6 +201,19 @@ export const getCurrentUser = cache(async () => {
   }
 });
 
+// Clear session cookie on a NextResponse using matching HTTPS / iframe flags
+export function clearSessionCookie(res: { cookies: { set: (name: string, value: string, opts: Record<string, unknown>) => void } }): void {
+  const https = isHttpsRequest();
+  res.cookies.set(SESSION_COOKIE_NAME, "", {
+    httpOnly: true,
+    secure: https,
+    sameSite: https ? "none" : "lax",
+    path: "/",
+    maxAge: 0,
+    ...(https ? { partitioned: true } : {}),
+  });
+}
+
 // Destroy current session
 export async function destroySession(): Promise<void> {
   try {

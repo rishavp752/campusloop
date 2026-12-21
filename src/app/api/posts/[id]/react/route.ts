@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { safeParseJson, verifySameOrigin } from "@/lib/security";
+import { invalidateServerCache } from "@/lib/server-cache";
 
 // Serialize concurrent toggles for the same (postId, userId, emojiType)
 // so SQLite never emits P2002 or SQLITE_BUSY under rapid clicks.
@@ -114,6 +115,8 @@ export async function POST(
         userReactions.push(r.emojiType);
       }
     }
+
+    invalidateServerCache("posts:");
 
     return NextResponse.json({
       success: true,

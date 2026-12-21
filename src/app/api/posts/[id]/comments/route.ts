@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { safeParseJson, verifySameOrigin } from "@/lib/security";
 import { maskProfanity } from "@/lib/profanity";
+import { invalidateServerCache } from "@/lib/server-cache";
 
 export async function GET(
   req: Request,
@@ -109,17 +110,21 @@ export async function POST(
       },
     });
 
-    // Notify post author (if not commenting on own post)
+    invalidateServerCache("posts:");
+
+    // Notify post author without blocking comment response
     if (post.authorId !== currentUser.id) {
-      await prisma.notification.create({
-        data: {
-          userId: post.authorId,
-          type: "POST_COMMENT",
-          title: "New Comment on Your Post",
-          message: `${currentUser.profile?.displayName || currentUser.username} commented on your campus discussion.`,
-          link: "/anonymous",
-        },
-      });
+      void prisma.notification
+        .create({
+          data: {
+            userId: post.authorId,
+            type: "POST_COMMENT",
+            title: "New Comment on Your Post",
+            message: `${currentUser.profile?.displayName || currentUser.username} commented on your campus discussion.`,
+            link: "/anonymous",
+          },
+        })
+        .catch(() => {});
     }
 
     return NextResponse.json({

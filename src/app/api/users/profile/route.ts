@@ -8,6 +8,7 @@ import {
   sanitizeSocialLinks,
   verifySameOrigin,
 } from "@/lib/security";
+import { invalidateServerCache } from "@/lib/server-cache";
 
 function sanitizeStringList(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
@@ -59,7 +60,7 @@ export async function PUT(req: Request) {
         userId: user.id,
         displayName: displayName || user.username,
         bio: bio ?? null,
-        college: college || "CampusLoop Member",
+        college: college || "Hive Member",
         department: department || "Computer Science & Engineering",
         academicYear: academicYear || "1st Year",
         interests: JSON.stringify(interests || []),
@@ -89,6 +90,9 @@ export async function PUT(req: Request) {
         ...(showSocials !== undefined && { showSocials }),
       },
     });
+
+    invalidateServerCache("discover:");
+    invalidateServerCache("leaderboard:");
 
     return NextResponse.json({
       success: true,

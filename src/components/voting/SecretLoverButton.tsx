@@ -1,9 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { Heart, Lock } from "lucide-react";
+import React, { useState, useEffect, useRef } from "react";
+import { Heart } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { motion } from "framer-motion";
 import AdmirerMilestoneModal from "@/components/profile/AdmirerMilestoneModal";
 import { getCurrentMilestoneTier } from "@/lib/admirer-milestones";
 
@@ -25,8 +24,8 @@ export default function SecretLoverButton({
   const { user } = useAuth();
   const [count, setCount] = useState(initialCount);
   const [hasSent, setHasSent] = useState(initialHasSent);
-  const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
   // Milestone Celebration state
   const [activeMilestone, setActiveMilestone] = useState<number | null>(null);
@@ -58,13 +57,21 @@ export default function SecretLoverButton({
 
   const handleToggle = async () => {
     if (!user) {
-      setErrorMsg("Sign in with your CampusLoop account to send secret admiration.");
+      setErrorMsg("Sign in with your Hive account to send secret admiration.");
       return;
     }
-    if (isSelf || isLoading) return;
+    if (isSelf) return;
 
-    setIsLoading(true);
     setErrorMsg(null);
+    const prevSent = hasSent;
+    const prevCount = count;
+    const nextSent = !prevSent;
+    const nextCount = nextSent ? prevCount + 1 : Math.max(0, prevCount - 1);
+
+    setHasSent(nextSent);
+    setCount(nextCount);
+
+    const seq = ++requestSeqRef.current;
 
     try {
       const res = await fetch("/api/secret-lover", {
@@ -74,16 +81,21 @@ export default function SecretLoverButton({
       });
 
       const data = await res.json().catch(() => ({}));
+      if (seq !== requestSeqRef.current) return;
+
       if (!res.ok) {
+        setHasSent(prevSent);
+        setCount(prevCount);
         setErrorMsg(data.error || "Failed to update secret token.");
       } else {
         setHasSent(data.hasSent);
         setCount(data.secretLoverCount);
       }
     } catch {
+      if (seq !== requestSeqRef.current) return;
+      setHasSent(prevSent);
+      setCount(prevCount);
       setErrorMsg("Network error. Please try again.");
-    } finally {
-      setIsLoading(false);
     }
   };
 
@@ -115,12 +127,10 @@ export default function SecretLoverButton({
         {/* Action button if visiting other student's profile */}
         {!isSelf && (
           <div className="mt-2">
-            <motion.button
-              whileTap={{ scale: 0.96 }}
+            <button
               type="button"
               onClick={handleToggle}
-              disabled={isLoading}
-              className={`flex items-center gap-2 py-2 px-4 rounded-full text-xs font-medium transition-all border ${
+              className={`flex items-center gap-2 py-2 px-4 rounded-full text-xs font-medium transition-all duration-150 active:scale-95 border select-none ${
                 hasSent
                   ? "bg-coral border-coral text-white shadow-sm"
                   : "border-border hover:border-coral/40 text-muted hover:text-coral bg-transparent"
@@ -128,7 +138,7 @@ export default function SecretLoverButton({
             >
               <Heart className={`w-3.5 h-3.5 ${hasSent ? "fill-current" : ""}`} />
               <span>{hasSent ? "Token Sent 💕" : "Send Secret Admirer Token"}</span>
-            </motion.button>
+            </button>
           </div>
         )}
 

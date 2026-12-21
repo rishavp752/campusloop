@@ -32,4 +32,18 @@ if (isPostgres) {
 } else {
   console.log("[prepare-prisma] Detected local SQLite mode -> generating SQLite Prisma client...");
   run(`npx prisma generate --schema=${schemaPath}`);
+
+  if (!generateOnly && process.env.SKIP_DB_PUSH !== "1") {
+    console.log("[prepare-prisma] Ensuring local SQLite database tables exist...");
+    try {
+      run(`npx prisma db push --schema=${schemaPath} --skip-generate`);
+    } catch (err) {
+      console.warn(
+        "[prepare-prisma] Warning: Automatic SQLite db push could not finish. Run `npx prisma db push --schema=prisma/schema.prisma` if tables are missing."
+      );
+      if (err && err.message) {
+        console.warn(`[prepare-prisma] ${err.message}`);
+      }
+    }
+  }
 }

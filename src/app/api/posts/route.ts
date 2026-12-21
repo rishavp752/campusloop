@@ -3,57 +3,173 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { safeParseJson, safeTrim, verifySameOrigin } from "@/lib/security";
 import { maskProfanity } from "@/lib/profanity";
+import { getServerCached, setServerCached, invalidateServerCache } from "@/lib/server-cache";
 
 export const dynamic = "force-dynamic";
+
+interface CachedPost {
+  id: string;
+  content: string;
+  createdAt: Date | string;
+  isAnonymous: boolean;
+  author: {
+    isAnonymous: boolean;
+    label: string;
+    badge: string;
+  };
+  commentsCount: number;
+  reactionsCount: number;
+  reactionCounts: Record<string, number>;
+  poll: {
+    id: string;
+    question: string;
+    expiresAt: Date | string;
+    isExpired: boolean;
+    totalVotes: number;
+    options: {
+      id: string;
+      text: string;
+      votesCount: number;
+      percentage: number;
+    }[];
+  } | null;
+}
 
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const tab = searchParams.get("tab") || "latest"; // "latest" | "trending" | "polls"
-    const currentUser = await getCurrentUser();
+    const cacheKey = `posts:${tab}`;
 
-    let whereClause: any = { isHidden: false };
-    if (tab === "polls") {
-      whereClause.poll = { isNot: null };
-    }
+    const currentUserPromise = getCurrentUser();
+    let basePosts = getServerCached<CachedPost[]>(cacheKey);
 
-    let orderBy: any = { createdAt: "desc" };
+    if (!basePosts) {
+      const whereClause: any = { isHidden: false };
+      if (tab === "polls") {
+        whereClause.poll = { isNot: null };
+      }
 
-    const posts = await prisma.post.findMany({
-      where: whereClause,
-      orderBy,
-      take: 40,
-      include: {
-        poll: {
-          include: {
-            options: {
-              include: {
-                _count: {
-                  select: { votes: true },
+      const posts = await prisma.post.findMany({
+        where: whereClause,
+        orderBy: { createdAt: "desc" },
+        take: 40,
+        include: {
+          poll: {
+            include: {
+              options: {
+                include: {
+                  _count: {
+                    select: { votes: true },
+                  },
                 },
               },
             },
           },
-        },
-        _count: {
-          select: {
-            comments: { where: { isHidden: false } },
-            reactions: true,
+          _count: {
+            select: {
+              comments: { where: { isHidden: false } },
+              reactions: true,
+            },
+          },
+          reactions: {
+            select: { emojiType: true },
           },
         },
-        reactions: {
-          select: { emojiType: true },
-        },
-      },
-    });
+      });
 
-    // Check user's reactions & poll votes if logged in
+      basePosts = posts.map((post) => {
+        const reactionCounts: Record<string, number> = {
+          FIRE: 0,
+          LOVE: 0,
+          HAHA: 0,
+          LAUGH: 0,
+          SKULL: 0,
+          HEART: 0,
+          EYES: 0,
+        };
+
+        for (const r of post.reactions) {
+          if (r.emojiType === "LAUGH" || r.emojiType === "HAHA") {
+            reactionCounts.HAHA++;
+            reactionCounts.LAUGH++;
+          } else if (r.emojiType === "HEART" || r.emojiType === "LOVE") {
+            reactionCounts.LOVE++;
+            reactionCounts.HEART++;
+          } else if (reactionCounts[r.emojiType] !== undefined) {
+            reactionCounts[r.emojiType]++;
+          }
+        }
+
+        let pollData = null;
+        if (post.poll) {
+          const totalPollVotes = post.poll.options.reduce(
+            (sum, opt) => sum + opt._count.votes,
+            0
+          );
+
+          pollData = {
+            id: post.poll.id,
+            question: maskProfanity(post.poll.question).text,
+            expiresAt: post.poll.expiresAt,
+            isExpired: new Date() > post.poll.expiresAt,
+            totalVotes: totalPollVotes,
+            options: post.poll.options.map((opt) => ({
+              id: opt.id,
+              text: maskProfanity(opt.text).text,
+              votesCount: opt._count.votes,
+              percentage:
+                totalPollVotes > 0
+                  ? Math.round((opt._count.votes / totalPollVotes) * 100)
+                  : 0,
+            })),
+          };
+        }
+
+        return {
+          id: post.id,
+          content: maskProfanity(post.content).text,
+          createdAt: post.createdAt,
+          isAnonymous: true,
+          author: {
+            isAnonymous: true,
+            label: "Anonymous Student",
+            badge: "Campus Student",
+          },
+          commentsCount: post._count.comments,
+          reactionsCount: post._count.reactions,
+          reactionCounts,
+          poll: pollData,
+        };
+      });
+
+      if (tab === "trending") {
+        basePosts.sort((a, b) => {
+          const scoreA =
+            a.reactionsCount * 2 +
+            a.commentsCount * 3 +
+            (a.poll ? a.poll.totalVotes : 0);
+          const scoreB =
+            b.reactionsCount * 2 +
+            b.commentsCount * 3 +
+            (b.poll ? b.poll.totalVotes : 0);
+          return scoreB - scoreA;
+        });
+      }
+
+      setServerCached(cacheKey, basePosts, 10_000);
+    }
+
+    const currentUser = await currentUserPromise;
+
     let userPollVotesMap: Record<string, string> = {};
     let userReactionsMap: Record<string, string[]> = {};
 
-    if (currentUser && posts.length > 0) {
-      const postIds = posts.map((p) => p.id);
-      const pollIds = posts.map((p) => p.poll?.id).filter((id): id is string => Boolean(id));
+    if (currentUser && basePosts.length > 0) {
+      const postIds = basePosts.map((p) => p.id);
+      const pollIds = basePosts
+        .map((p) => p.poll?.id)
+        .filter((id): id is string => Boolean(id));
 
       const [userVotes, userReactions] = await Promise.all([
         pollIds.length > 0
@@ -77,89 +193,18 @@ export async function GET(req: Request) {
       }
     }
 
-    // Format posts safely hiding author identity
-    const formatted = posts.map((post) => {
-      // Calculate reaction counts by emoji
-      const reactionCounts: Record<string, number> = {
-        FIRE: 0,
-        LOVE: 0,
-        HAHA: 0,
-        LAUGH: 0,
-        SKULL: 0,
-        HEART: 0,
-        EYES: 0,
-      };
-
-      for (const r of post.reactions) {
-        if (r.emojiType === "LAUGH" || r.emojiType === "HAHA") {
-          reactionCounts.HAHA++;
-          reactionCounts.LAUGH++;
-        } else if (r.emojiType === "HEART" || r.emojiType === "LOVE") {
-          reactionCounts.LOVE++;
-          reactionCounts.HEART++;
-        } else if (reactionCounts[r.emojiType] !== undefined) {
-          reactionCounts[r.emojiType]++;
-        }
-      }
-
-      let pollData = null;
-      if (post.poll) {
-        const totalPollVotes = post.poll.options.reduce(
-          (sum, opt) => sum + opt._count.votes,
-          0
-        );
-
-        pollData = {
-          id: post.poll.id,
-          question: maskProfanity(post.poll.question).text,
-          expiresAt: post.poll.expiresAt,
-          isExpired: new Date() > post.poll.expiresAt,
-          totalVotes: totalPollVotes,
-          userSelectedOptionId: userPollVotesMap[post.poll.id] || null,
-          options: post.poll.options.map((opt) => ({
-            id: opt.id,
-            text: maskProfanity(opt.text).text,
-            votesCount: opt._count.votes,
-            percentage:
-              totalPollVotes > 0
-                ? Math.round((opt._count.votes / totalPollVotes) * 100)
-                : 0,
-          })),
-        };
-      }
-
-      return {
-        id: post.id,
-        content: maskProfanity(post.content).text,
-        createdAt: post.createdAt,
-        isAnonymous: true,
-        author: {
-          isAnonymous: true,
-          label: "Anonymous Student",
-          badge: "Campus Student",
-        },
-        commentsCount: post._count.comments,
-        reactionsCount: post._count.reactions,
-        reactionCounts,
-        userReactions: userReactionsMap[post.id] || [],
-        poll: pollData,
-      };
-    });
-
-    // If trending, sort by engagement score (reactions + comments + poll votes)
-    if (tab === "trending") {
-      formatted.sort((a, b) => {
-        const scoreA =
-          a.reactionsCount * 2 +
-          a.commentsCount * 3 +
-          (a.poll ? a.poll.totalVotes : 0);
-        const scoreB =
-          b.reactionsCount * 2 +
-          b.commentsCount * 3 +
-          (b.poll ? b.poll.totalVotes : 0);
-        return scoreB - scoreA;
-      });
-    }
+    const nowMs = Date.now();
+    const formatted = basePosts.map((post) => ({
+      ...post,
+      userReactions: userReactionsMap[post.id] || [],
+      poll: post.poll
+        ? {
+            ...post.poll,
+            isExpired: nowMs > new Date(post.poll.expiresAt).getTime(),
+            userSelectedOptionId: userPollVotesMap[post.poll.id] || null,
+          }
+        : null,
+    }));
 
     return NextResponse.json({ posts: formatted });
   } catch (error) {
@@ -301,6 +346,8 @@ export async function POST(req: Request) {
         },
       },
     });
+
+    invalidateServerCache("posts:");
 
     return NextResponse.json({
       success: true,

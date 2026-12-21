@@ -325,7 +325,7 @@ export default function AdminDashboardPage() {
       const data = await res.json().catch(() => null);
       if (res.ok && data?.codes) {
         setGeneratedCodes(data.codes);
-        showSuccess(`Generated ${data.codes.length} new CampusLoop invitation codes!`);
+        showSuccess(`Generated ${data.codes.length} new Hive invitation codes!`);
         await Promise.all([fetchInvites(), fetchStats()]);
       } else {
         showError(data?.error || "Failed to generate invitation codes.");

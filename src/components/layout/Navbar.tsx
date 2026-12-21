@@ -6,10 +6,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import ThemeToggle from "@/components/ui/ThemeToggle";
 import Avatar from "@/components/ui/Avatar";
+import BrandLogo from "@/components/ui/BrandLogo";
 import {
   Home,
   Compass,
-  Trophy,
+  Bell,
   User,
   Plus,
   MessageSquare,
@@ -23,7 +24,7 @@ import {
 } from "lucide-react";
 import CreatePostModal from "@/components/posts/CreatePostModal";
 import { motion, AnimatePresence } from "framer-motion";
-import { getCached, setCached } from "@/lib/fast-cache";
+import { getCached, setCached, invalidateCache } from "@/lib/fast-cache";
 
 const ENABLE_PREFETCH = process.env.NODE_ENV === "production";
 
@@ -84,18 +85,20 @@ export default function Navbar() {
   };
 
   const handleNavIntent = (href: string) => {
-    if (ENABLE_PREFETCH) {
+    // Never eagerly prefetch the heavy 3D /race bundle until explicitly clicked
+    if (ENABLE_PREFETCH && href !== "/race") {
       router.prefetch(href);
     }
     warmDataCache(href);
   };
 
   // Pre-warm core routes & public data during browser idle time for instant 0ms tab switches
+  // Intentionally excludes /race so the 3D racing engine only loads on demand
   useEffect(() => {
     const warm = () => {
       if (typeof document !== "undefined" && document.hidden) return;
       if (ENABLE_PREFETCH) {
-        ["/home", "/explore", "/leaderboard", "/anonymous", "/race", "/messages", "/groups"].forEach(
+        ["/home", "/explore", "/leaderboard", "/anonymous", "/messages", "/groups", "/notifications"].forEach(
           (route) => {
             try {
               router.prefetch(route);
@@ -134,7 +137,7 @@ export default function Navbar() {
         { label: "Home", href: "/home" },
         { label: "Explore", href: "/explore" },
         { label: "Leaderboard", href: "/leaderboard" },
-        { label: "Campus Buzz", href: "/anonymous" },
+        { label: "Hive Buzz", href: "/anonymous" },
         { label: "Race", href: "/race" },
         {
           label: "Messages",
@@ -151,7 +154,7 @@ export default function Navbar() {
         { label: "Home", href: "/" },
         { label: "Explore", href: "/explore" },
         { label: "Leaderboard", href: "/leaderboard" },
-        { label: "Campus Buzz", href: "/anonymous" },
+        { label: "Hive Buzz", href: "/anonymous" },
         { label: "Race", href: "/race" },
       ];
 
@@ -206,39 +209,9 @@ export default function Navbar() {
             prefetch={ENABLE_PREFETCH}
             href={user ? "/home" : "/"}
             onClick={() => handleNavClick(user ? "/home" : "/")}
-            className="flex items-center gap-2.5 group whitespace-nowrap shrink-0"
+            className="flex items-center group whitespace-nowrap shrink-0"
           >
-            <span className="w-8 h-8 rounded-xl bg-primary text-on-primary flex items-center justify-center shadow-sm transition-transform duration-300 group-hover:scale-105">
-              <svg
-                width="17"
-                height="17"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-              >
-                <rect
-                  x="3"
-                  y="3"
-                  width="12"
-                  height="12"
-                  rx="3"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                />
-                <rect
-                  x="9"
-                  y="9"
-                  width="12"
-                  height="12"
-                  rx="3"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                />
-              </svg>
-            </span>
-            <span className="font-display font-bold text-[17px] tracking-tight text-text">
-              Campus<span className="text-campus-primary-bright dark:text-text">Loop</span>
-            </span>
+            <BrandLogo size="md" />
           </Link>
 
           {/* Zone 2: Clean Single-Line Navigation Links */}
@@ -247,7 +220,7 @@ export default function Navbar() {
               const active = isLinkActive(link.href);
               return (
                 <Link
-                  prefetch={ENABLE_PREFETCH}
+                  prefetch={ENABLE_PREFETCH && link.href !== "/race"}
                   key={link.href}
                   href={link.href}
                   onMouseEnter={() => handleNavIntent(link.href)}
@@ -277,11 +250,26 @@ export default function Navbar() {
           </nav>
 
           {/* Zone 3: Primary Action + Controls */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <ThemeToggle />
 
             {user ? (
               <>
+                <Link
+                  prefetch={ENABLE_PREFETCH}
+                  href="/notifications"
+                  aria-label="Notifications"
+                  onClick={() => handleNavClick("/notifications")}
+                  className="relative w-10 h-10 rounded-full flex items-center justify-center text-muted hover:text-text hover:bg-soft/70 transition-colors"
+                >
+                  <Bell className="w-[18px] h-[18px] stroke-[1.9]" />
+                  {counts.unreadNotifications > 0 && (
+                    <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-coral text-white text-[10px] font-bold flex items-center justify-center leading-none tabular-nums">
+                      {counts.unreadNotifications > 99 ? "99+" : counts.unreadNotifications}
+                    </span>
+                  )}
+                </Link>
+
                 <button
                   type="button"
                   onClick={() => setIsCreateOpen(true)}
@@ -440,27 +428,30 @@ export default function Navbar() {
         <Link
           prefetch={ENABLE_PREFETCH}
           href={user ? "/home" : "/"}
-          className="flex items-center gap-2 whitespace-nowrap shrink-0"
+          className="flex items-center group whitespace-nowrap shrink-0"
         >
-          <span className="w-7 h-7 rounded-lg bg-primary text-on-primary flex items-center justify-center shadow-sm">
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
-            >
-              <rect x="3" y="3" width="12" height="12" rx="3" stroke="currentColor" strokeWidth="2.2" />
-              <rect x="9" y="9" width="12" height="12" rx="3" stroke="currentColor" strokeWidth="2.2" />
-            </svg>
-          </span>
-          <span className="font-display font-bold text-[16px] tracking-tight text-text">
-            Campus<span className="text-campus-primary-bright dark:text-text">Loop</span>
-          </span>
+          <BrandLogo size="sm" />
         </Link>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <ThemeToggle />
+
+          {user && (
+            <Link
+              prefetch={ENABLE_PREFETCH}
+              href="/notifications"
+              aria-label="Notifications"
+              onClick={() => handleNavClick("/notifications")}
+              className="relative w-10 h-10 rounded-full flex items-center justify-center text-muted hover:text-text hover:bg-soft/70 transition-colors"
+            >
+              <Bell className="w-[18px] h-[18px] stroke-[1.9]" />
+              {counts.unreadNotifications > 0 && (
+                <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-coral text-white text-[10px] font-bold flex items-center justify-center leading-none tabular-nums">
+                  {counts.unreadNotifications > 99 ? "99+" : counts.unreadNotifications}
+                </span>
+              )}
+            </Link>
+          )}
 
           {user ? (
             <Link prefetch={ENABLE_PREFETCH} href={`/u/${user.username}`}>
@@ -491,7 +482,7 @@ export default function Navbar() {
             const Icon = item.icon;
             return (
               <Link
-                prefetch={ENABLE_PREFETCH}
+                prefetch={ENABLE_PREFETCH && item.href !== "/race"}
                 key={item.href}
                 href={item.href}
                 onClick={() => handleNavClick(item.href)}
@@ -525,6 +516,8 @@ export default function Navbar() {
         onClose={() => setIsCreateOpen(false)}
         onSuccess={() => {
           setIsCreateOpen(false);
+          invalidateCache("posts:");
+          window.dispatchEvent(new CustomEvent("hive:posts-updated"));
           router.refresh();
         }}
       />

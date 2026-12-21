@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { calculateRating } from "@/lib/utils";
 import { safeParseJson, verifySameOrigin } from "@/lib/security";
+import { invalidateServerCache } from "@/lib/server-cache";
 
 export async function POST(req: Request) {
   try {
@@ -59,31 +60,32 @@ export async function POST(req: Request) {
       );
     }
 
-    // Check if blocked either way
-    const block = await prisma.block.findFirst({
-      where: {
-        OR: [
-          { blockerId: currentUser.id, blockedId: targetUser.id },
-          { blockerId: targetUser.id, blockedId: currentUser.id },
-        ],
-      },
-    });
+    // Check block status & existing vote in parallel
+    const [block, existingVote] = await Promise.all([
+      prisma.block.findFirst({
+        where: {
+          OR: [
+            { blockerId: currentUser.id, blockedId: targetUser.id },
+            { blockerId: targetUser.id, blockedId: currentUser.id },
+          ],
+        },
+      }),
+      prisma.vote.findUnique({
+        where: {
+          voterId_targetUserId: {
+            voterId: currentUser.id,
+            targetUserId: targetUser.id,
+          },
+        },
+      }),
+    ]);
+
     if (block) {
       return NextResponse.json(
         { error: "Unable to vote on this student's profile." },
         { status: 403 }
       );
     }
-
-    // Check existing vote
-    const existingVote = await prisma.vote.findUnique({
-      where: {
-        voterId_targetUserId: {
-          voterId: currentUser.id,
-          targetUserId: targetUser.id,
-        },
-      },
-    });
 
     let userVote: "GREEN" | "RED" | null = null;
 
@@ -126,29 +128,25 @@ export async function POST(req: Request) {
       }
       userVote = type;
 
-      // Create anonymous notification for target user
+      // Create anonymous notification without blocking the vote response
       if (created) {
-        if (type === "GREEN") {
-          await prisma.notification.create({
-            data: {
-              userId: targetUser.id,
-              type: "GREEN_FLAG",
-              title: "New Green Flag! 💚",
-              message: "Someone on campus gave you a Green Flag! Your campus score is rising.",
-              link: `/u/${targetUser.username}`,
-            },
-          });
-        } else {
-          await prisma.notification.create({
-            data: {
-              userId: targetUser.id,
-              type: "RED_FLAG",
-              title: "New Red Flag 🚩",
-              message: "Someone on campus gave you a Red Flag.",
-              link: `/u/${targetUser.username}`,
-            },
-          });
-        }
+        const notifData =
+          type === "GREEN"
+            ? {
+                userId: targetUser.id,
+                type: "GREEN_FLAG",
+                title: "New Green Flag! 💚",
+                message: "Someone on campus gave you a Green Flag! Your campus score is rising.",
+                link: `/u/${targetUser.username}`,
+              }
+            : {
+                userId: targetUser.id,
+                type: "RED_FLAG",
+                title: "New Red Flag 🚩",
+                message: "Someone on campus gave you a Red Flag.",
+                link: `/u/${targetUser.username}`,
+              };
+        void prisma.notification.create({ data: notifData }).catch(() => {});
       }
     }
 
@@ -159,6 +157,8 @@ export async function POST(req: Request) {
     ]);
 
     const rating = calculateRating(greenCount, redCount);
+    invalidateServerCache("discover:");
+    invalidateServerCache("leaderboard:");
 
     return NextResponse.json({
       success: true,

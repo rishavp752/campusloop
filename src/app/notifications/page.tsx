@@ -6,13 +6,15 @@ import { formatRelativeTime } from "@/lib/utils";
 import Link from "next/link";
 import {
   Bell,
+  BellRing,
   Flag,
   Heart,
   UserPlus,
   UserCheck,
   MessageSquare,
+  MessageCircle,
+  Users,
   Shield,
-  Trophy,
   AlertCircle,
 } from "lucide-react";
 
@@ -33,6 +35,21 @@ export default function NotificationsPage() {
   const [requiresAuth, setRequiresAuth] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isMarkingAll, setIsMarkingAll] = useState(false);
+  const [pushState, setPushState] = useState<"default" | "granted" | "denied" | "unsupported">("unsupported");
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setPushState(Notification.permission);
+    }
+  }, []);
+
+  const handleEnableBrowserAlerts = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    try {
+      const perm = await Notification.requestPermission();
+      setPushState(perm);
+    } catch {}
+  };
 
   const fetchNotifications = async () => {
     setErrorMsg(null);
@@ -123,6 +140,26 @@ export default function NotificationsPage() {
             <UserCheck className="w-4 h-4 stroke-[2]" />
           </div>
         );
+      case "DIRECT_MESSAGE":
+        return (
+          <div className="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <MessageCircle className="w-4 h-4 stroke-[2]" />
+          </div>
+        );
+      case "GROUP_MESSAGE":
+      case "GROUP_INVITE":
+      case "GROUP_INVITE_ACCEPTED":
+        return (
+          <div className="w-9 h-9 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+            <Users className="w-4 h-4 stroke-[2]" />
+          </div>
+        );
+      case "COMMENT":
+        return (
+          <div className="w-9 h-9 rounded-full bg-soft text-primary flex items-center justify-center shrink-0">
+            <MessageSquare className="w-4 h-4 stroke-[2]" />
+          </div>
+        );
       case "ANONYMOUS_MESSAGE":
         return (
           <div className="w-9 h-9 rounded-full bg-soft text-primary flex items-center justify-center shrink-0">
@@ -149,16 +186,28 @@ export default function NotificationsPage() {
           </h1>
         </div>
 
-        {notifications.some((n) => !n.isRead) && (
-          <button
-            type="button"
-            disabled={isMarkingAll}
-            onClick={handleMarkAllRead}
-            className="text-xs font-medium text-primary hover:underline disabled:opacity-50 transition-colors"
-          >
-            {isMarkingAll ? "Updating..." : "Mark all read"}
-          </button>
-        )}
+        <div className="flex items-center gap-3 shrink-0">
+          {pushState === "default" && (
+            <button
+              type="button"
+              onClick={handleEnableBrowserAlerts}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/15 transition-colors whitespace-nowrap"
+            >
+              <BellRing className="w-3.5 h-3.5" />
+              <span>Enable Alerts</span>
+            </button>
+          )}
+          {notifications.some((n) => !n.isRead) && (
+            <button
+              type="button"
+              disabled={isMarkingAll}
+              onClick={handleMarkAllRead}
+              className="text-xs font-medium text-primary hover:underline disabled:opacity-50 transition-colors whitespace-nowrap"
+            >
+              {isMarkingAll ? "Updating..." : "Mark all read"}
+            </button>
+          )}
+        </div>
       </div>
 
       {errorMsg && (

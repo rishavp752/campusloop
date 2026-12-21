@@ -130,7 +130,7 @@ RECOVERY KEY:
 ${createdAccount.recoveryKey}
 
 IMPORTANT SECURITY NOTICE:
-Store this key in a secure location. CampusLoop does not store
+Store this key in a secure location. Hive does not store
 plain text recovery keys or passwords. If you lose your password
 and this recovery key, account restoration is impossible.
 =====================================================`;
@@ -139,7 +139,7 @@ and this recovery key, account restoration is impossible.
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `campusloop-recovery-${createdAccount.user.username}.txt`;
+    link.download = `hive-recovery-${createdAccount.user.username}.txt`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -159,7 +159,7 @@ and this recovery key, account restoration is impossible.
             Save your recovery <span className="font-semibold">key.</span>
           </h1>
           <p className="text-sm text-muted mt-2 leading-relaxed">
-            CampusLoop does not store personal emails or phone numbers. This key is the <strong>only way</strong> to restore your account if you forget your password.
+            Hive does not store personal emails or phone numbers. This key is the <strong>only way</strong> to restore your account if you forget your password.
           </p>
         </div>
 
@@ -225,7 +225,7 @@ and this recovery key, account restoration is impossible.
               : "opacity-40 pointer-events-none"
           }`}
         >
-          <span>Enter CampusLoop</span>
+          <span>Enter Hive</span>
           <ArrowRight className="w-4 h-4" />
         </Link>
       </div>
@@ -240,7 +240,7 @@ and this recovery key, account restoration is impossible.
           Open to All Colleges & Universities
         </p>
         <h1 className="font-display font-bold text-3xl md:text-4xl text-text tracking-tight">
-          Join CampusLoop
+          Join Hive
         </h1>
         <p className="text-sm text-muted mt-2 leading-relaxed">
           Create your student identity from any college or university. Direct signup with zero tracking or personal email required.
@@ -437,7 +437,7 @@ and this recovery key, account restoration is impossible.
         </button>
 
         <p className="text-center text-xs text-muted pt-2">
-          Already have a CampusLoop account?{" "}
+          Already have a Hive account?{" "}
           <Link href="/login" className="text-primary font-medium hover:underline">
             Sign In
           </Link>

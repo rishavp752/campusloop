@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, clearSessionCookie } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -7,10 +7,12 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) {
-    return NextResponse.json(
+    const res = NextResponse.json(
       { user: null },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
+    clearSessionCookie(res);
+    return res;
   }
 
   const [unreadNotifications, unreadMessages, pendingRequests, pendingGroupInvites] =

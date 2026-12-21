@@ -1,12 +1,12 @@
 export const siteConfig = {
-  name: "CampusLoop",
+  name: "Hive",
   tagline: "Every campus. Your people. Honest conversation.",
   description:
     "An open college social network for students across campuses. Discover peers across universities, give constructive Green/Red flags, join anonymous campus discussions and polls, and unlock mutual connections.",
   college: {
     name: "All Colleges & Universities",
-    shortName: "Campus",
-    domain: "campusloop.app",
+    shortName: "Hive",
+    domain: "hivecampus.app",
     city: "India",
     featuredColleges: [
       "IIT Kharagpur",
@@ -38,7 +38,7 @@ export const siteConfig = {
     years: ["1st Year", "2nd Year", "3rd Year", "4th Year", "Postgrad", "Alumni"],
   },
   disclaimer:
-    "CampusLoop is independently operated by and for college students across campuses. It is not affiliated with any specific university administration.",
+    "Hive is independently operated by and for college students across campuses. It is not affiliated with any specific university administration.",
   publicNotice:
     "Public student profiles, flag percentages, and campus discussions are visible on the web to anyone with the link. Private messaging, secret admirer tokens, and peer voting require a student account.",
   links: {

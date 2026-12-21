@@ -26,16 +26,22 @@ import {
   Bot,
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Flag,
+  Flame,
   Gamepad2,
   Link2,
   LogOut,
+  Maximize2,
+  Minimize2,
   Play,
   Plus,
   RotateCcw,
   Send,
   Shield,
+  Smartphone,
   Sparkles,
   Trophy,
   Users,
@@ -333,6 +339,17 @@ export default function BuggyBlitzGame({
   });
   const [standings, setStandings] = useState<StandingRow[]>([]);
   const [muted, setMuted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isPortraitPhone, setIsPortraitPhone] = useState(false);
+  const [dismissRotatePrompt, setDismissRotatePrompt] = useState(false);
+  const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const [activeTouch, setActiveTouch] = useState({
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+    drift: false,
+  });
   const [records, setRecords] = useState<PersonalRecords>({
     wins: 0,
     races: 0,
@@ -341,6 +358,7 @@ export default function BuggyBlitzGame({
 
   // Refs for isolated WebGL canvas + 60fps physics
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const arenaRef = useRef<HTMLDivElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const clientIdRef = useRef<string>("");
@@ -350,6 +368,7 @@ export default function BuggyBlitzGame({
   const cameraModeRef = useRef<CameraMode>("CHASE");
   const soundRef = useRef<RaceSoundFX | null>(null);
   const soloCountdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pointerKeysRef = useRef<Map<number, "up" | "down" | "left" | "right" | "drift">>(new Map());
 
   const keysRef = useRef({
     up: false,
@@ -462,6 +481,82 @@ export default function BuggyBlitzGame({
   useEffect(() => {
     cameraModeRef.current = cameraMode;
   }, [cameraMode]);
+
+  // Detect touch device, portrait mobile orientation & fullscreen status
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const coarse =
+      window.matchMedia?.("(pointer: coarse)")?.matches || "ontouchstart" in window;
+    setIsTouchDevice(Boolean(coarse));
+
+    const checkViewport = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      setIsPortraitPhone(w < h && w < 860);
+    };
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+
+    checkViewport();
+    window.addEventListener("resize", checkViewport);
+    window.addEventListener("orientationchange", checkViewport);
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => {
+      window.removeEventListener("resize", checkViewport);
+      window.removeEventListener("orientationchange", checkViewport);
+      document.removeEventListener("fullscreenchange", onFsChange);
+    };
+  }, []);
+
+  const enterLandscapeFullscreen = useCallback(async () => {
+    try {
+      const docEl = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void>;
+      };
+      if (!document.fullscreenElement) {
+        if (docEl.requestFullscreen) {
+          await docEl.requestFullscreen();
+        } else if (docEl.webkitRequestFullscreen) {
+          await docEl.webkitRequestFullscreen();
+        }
+      }
+      const orientation = screen.orientation as ScreenOrientation & {
+        lock?: (mode: string) => Promise<void>;
+      };
+      if (orientation && typeof orientation.lock === "function") {
+        await orientation.lock("landscape");
+      }
+    } catch {
+      // Some browsers (e.g. iOS Safari) restrict orientation lock or fullscreen; overlay stays full 100dvh
+    }
+  }, []);
+
+  const exitFullscreenSafe = useCallback(async () => {
+    try {
+      const doc = document as Document & {
+        webkitExitFullscreen?: () => Promise<void>;
+      };
+      if (document.fullscreenElement) {
+        if (doc.exitFullscreen) await doc.exitFullscreen();
+        else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
+      }
+      const orientation = screen.orientation as ScreenOrientation & {
+        unlock?: () => void;
+      };
+      if (orientation && typeof orientation.unlock === "function") {
+        orientation.unlock();
+      }
+    } catch {}
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) {
+      void exitFullscreenSafe();
+    } else {
+      void enterLandscapeFullscreen();
+    }
+  }, [enterLandscapeFullscreen, exitFullscreenSafe]);
 
   // Fetch connected friends for quick room invites
   useEffect(() => {
@@ -843,6 +938,12 @@ export default function BuggyBlitzGame({
     setIsMultiplayerMode(false);
     setRoomState(null);
     setRoomError(null);
+    setDismissRotatePrompt(false);
+
+    // On phones/tablets, launch right into fullscreen landscape like native racing games
+    if (typeof window !== "undefined" && (window.innerWidth < 1024 || isTouchDevice)) {
+      void enterLandscapeFullscreen();
+    }
 
     pendingSetupRef.current = {
       trackId: selectedTrackId,
@@ -886,7 +987,7 @@ export default function BuggyBlitzGame({
         soundRef.current?.countdownBeep(true);
       }
     }, 850);
-  }, [playerName, selectedBuggyId, selectedTrackId]);
+  }, [playerName, selectedBuggyId, selectedTrackId, isTouchDevice, enterLandscapeFullscreen]);
 
   const handleCreateRoom = async () => {
     if (isConnectingRoom) return;
@@ -948,6 +1049,11 @@ export default function BuggyBlitzGame({
     setRoomState(null);
     setIsMultiplayerMode(false);
     setCountdownVal(null);
+    setDismissRotatePrompt(false);
+    pointerKeysRef.current.clear();
+    keysRef.current = { up: false, down: false, left: false, right: false, drift: false };
+    setActiveTouch({ left: false, right: false, up: false, down: false, drift: false });
+    void exitFullscreenSafe();
     setPhase("TITLE_MENU");
   };
 
@@ -966,6 +1072,10 @@ export default function BuggyBlitzGame({
 
   const startMultiplayerRace = () => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    setDismissRotatePrompt(false);
+    if (typeof window !== "undefined" && (window.innerWidth < 1024 || isTouchDevice)) {
+      void enterLandscapeFullscreen();
+    }
     wsRef.current.send(JSON.stringify({ type: "race:start" }));
   };
 
@@ -1121,6 +1231,20 @@ export default function BuggyBlitzGame({
 
   // Main 3D Three.js Lifecycle & 60fps Chase-Cam Race Loop
   const inRace = phase === "COUNTDOWN" || phase === "PLAYING";
+
+  // Lock page scroll while racing in full-screen overlay
+  useEffect(() => {
+    if (!inRace) return;
+    const prevOverflow = document.body.style.overflow;
+    const prevTouchAction = document.body.style.touchAction;
+    document.body.style.overflow = "hidden";
+    document.body.style.touchAction = "none";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.body.style.touchAction = prevTouchAction;
+    };
+  }, [inRace]);
+
   useEffect(() => {
     if (!inRace) return;
     const mount = mountRef.current;
@@ -1933,19 +2057,37 @@ export default function BuggyBlitzGame({
 
   const isHost = roomState ? roomState.hostId === clientId : false;
 
+  // Multi-touch pointerId-safe racing control binding so simultaneous Steer + Gas + Drift never drop!
+  const syncPointerKeys = useCallback(() => {
+    const next = { up: false, down: false, left: false, right: false, drift: false };
+    pointerKeysRef.current.forEach((k) => {
+      next[k] = true;
+    });
+    keysRef.current.up = next.up;
+    keysRef.current.down = next.down;
+    keysRef.current.left = next.left;
+    keysRef.current.right = next.right;
+    keysRef.current.drift = next.drift;
+    setActiveTouch(next);
+  }, []);
+
   const bindTouchKey = (key: "up" | "down" | "left" | "right" | "drift") => ({
-    onPointerDown: (e: React.PointerEvent) => {
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
-      keysRef.current[key] = true;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {}
+      pointerKeysRef.current.set(e.pointerId, key);
+      syncPointerKeys();
     },
-    onPointerUp: () => {
-      keysRef.current[key] = false;
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      pointerKeysRef.current.delete(e.pointerId);
+      syncPointerKeys();
     },
-    onPointerLeave: () => {
-      keysRef.current[key] = false;
-    },
-    onPointerCancel: () => {
-      keysRef.current[key] = false;
+    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => {
+      pointerKeysRef.current.delete(e.pointerId);
+      syncPointerKeys();
     },
   });
 
@@ -1960,7 +2102,7 @@ export default function BuggyBlitzGame({
                 <div>
                   <div className="inline-flex items-center gap-2 text-xs font-mono font-semibold text-primary uppercase tracking-wider mb-3">
                     <Gamepad2 className="w-4 h-4" />
-                    <span>CampusLoop 3D Arcade · Chase-Cam Racing</span>
+                    <span>Hive 3D Arcade · Chase-Cam Racing</span>
                   </div>
                   <h1 className="font-display font-bold text-3xl sm:text-5xl tracking-tight text-text leading-[1.05]">
                     Buggy Blitz 3D
@@ -2060,9 +2202,9 @@ export default function BuggyBlitzGame({
 
               <div>
                 <span className="block text-xs font-mono uppercase tracking-wider text-muted mb-2.5">
-                  Select Grand Circuit
+                  Select Grand Circuit ({TRACK_CONFIGS.length} Expanded Tracks)
                 </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {TRACK_CONFIGS.map((track) => {
                     const active = selectedTrackId === track.id;
                     return (
@@ -2493,100 +2635,106 @@ export default function BuggyBlitzGame({
         </div>
       )}
 
-      {/* ================= PHASE 3 & 4: LIVE 3D CHASE-CAM ARENA ================= */}
+      {/* ================= PHASE 3 & 4: FULL-SCREEN LANDSCAPE 3D ARENA ================= */}
       {(phase === "COUNTDOWN" || phase === "PLAYING") && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-3">
-              <span className="font-display font-bold text-lg text-text">
-                {activeTrackConfig.name}
-              </span>
-              {roomState && (
-                <span className="text-xs font-mono text-primary">
-                  Room {roomState.code}
-                </span>
-              )}
+        <div
+          ref={arenaRef}
+          className="fixed inset-0 z-50 w-screen h-[100dvh] bg-slate-950 overflow-hidden select-none touch-none"
+        >
+          {/* Isolated WebGL mount container filling 100% viewport */}
+          <div ref={mountRef} className="w-full h-full" />
+
+          {/* Portrait Rotate Guidance Overlay for Phones */}
+          {isPortraitPhone && !dismissRotatePrompt && (
+            <div className="absolute inset-0 z-40 bg-slate-950/92 flex flex-col items-center justify-center p-6 text-center gap-5">
+              <div className="w-16 h-16 rounded-2xl bg-sky-500/15 border border-sky-400/40 text-sky-400 flex items-center justify-center">
+                <Smartphone className="w-9 h-9 -rotate-90 animate-pulse" />
+              </div>
+              <div className="space-y-1.5 max-w-xs">
+                <h2 className="font-display font-bold text-xl text-white">
+                  Rotate Phone to Landscape
+                </h2>
+                <p className="text-xs text-white/70 leading-relaxed">
+                  Tilt your phone sideways for the best full-screen racing view and wide thumb controls.
+                </p>
+              </div>
+              <div className="flex flex-col gap-2.5 w-full max-w-xs">
+                <button
+                  type="button"
+                  onClick={() => void enterLandscapeFullscreen()}
+                  className="w-full py-3 rounded-xl bg-primary text-white font-display font-semibold text-sm flex items-center justify-center gap-2 active:scale-95 transition-transform"
+                >
+                  <Maximize2 className="w-4 h-4" />
+                  <span>Full-Screen Landscape</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissRotatePrompt(true)}
+                  className="w-full py-2.5 rounded-xl border border-white/20 bg-white/10 text-white/85 font-medium text-xs"
+                >
+                  Play in Portrait Anyway
+                </button>
+              </div>
             </div>
+          )}
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCameraMode((prev) => (prev === "CHASE" ? "WIDE" : "CHASE"))}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-surface-elevated text-xs font-medium text-text hover:border-primary transition-colors"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                <span>{cameraMode === "CHASE" ? "Close Cam [C]" : "Wide Cam [C]"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={resetLocalToTrack}
-                className="px-3 py-1.5 rounded-lg border border-border bg-surface-elevated text-xs font-medium text-text hover:border-primary transition-colors"
-              >
-                Reset [R]
-              </button>
-              <button
-                type="button"
-                onClick={toggleMute}
-                aria-label={muted ? "Unmute race audio" : "Mute race audio"}
-                className="p-2 rounded-lg border border-border bg-surface-elevated text-text hover:border-primary transition-colors"
-              >
-                {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={leaveRoomToMenu}
-                className="px-3 py-1.5 rounded-lg border border-border bg-surface-elevated text-xs font-medium text-muted hover:text-coral transition-colors"
-              >
-                Exit
-              </button>
-            </div>
-          </div>
-
-          <div className="relative w-full h-[68vh] min-h-[440px] max-h-[720px] rounded-2xl overflow-hidden border border-border bg-slate-950 select-none">
-            {/* Isolated WebGL mount container */}
-            <div ref={mountRef} className="w-full h-full" />
-
-            {/* Top-Left HUD (solid translucent dark panels — zero backdrop-blur over WebGL) */}
-            <div className="absolute top-3 left-3 flex items-center gap-2 pointer-events-none">
-              <div className="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-white/15 text-white">
-                <span className="block text-[10px] font-mono text-white/65 uppercase">Pos</span>
-                <span className="font-display font-bold text-xl tabular-nums">
+          {/* Compact Top HUD Strip with safe-area padding (zero backdrop-blur over WebGL) */}
+          <div className="absolute top-[max(0.5rem,env(safe-area-inset-top))] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 flex items-start justify-between gap-2 pointer-events-none">
+            {/* Left Telemetry Cluster: POS, LAP, TIME, SPEED */}
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+              <div className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl bg-slate-950/82 border border-white/15 text-white">
+                <span className="block text-[9px] font-mono text-white/60 uppercase leading-none">Pos</span>
+                <span className="font-display font-extrabold text-base sm:text-xl tabular-nums leading-tight">
                   {hudState.position}
-                  <span className="text-xs text-white/60">/{hudState.totalRacers}</span>
+                  <span className="text-[10px] sm:text-xs text-white/55">/{hudState.totalRacers}</span>
                 </span>
               </div>
 
-              <div className="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-white/15 text-white">
-                <span className="block text-[10px] font-mono text-white/65 uppercase">Lap</span>
-                <span className="font-display font-bold text-xl tabular-nums">
+              <div className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl bg-slate-950/82 border border-white/15 text-white">
+                <span className="block text-[9px] font-mono text-white/60 uppercase leading-none">Lap</span>
+                <span className="font-display font-extrabold text-base sm:text-xl tabular-nums leading-tight">
                   {hudState.lap}
-                  <span className="text-xs text-white/60">/{TOTAL_LAPS}</span>
+                  <span className="text-[10px] sm:text-xs text-white/55">/{TOTAL_LAPS}</span>
                 </span>
               </div>
 
-              <div className="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-white/15 text-white hidden sm:block">
-                <span className="block text-[10px] font-mono text-white/65 uppercase">Time</span>
-                <span className="font-mono font-semibold text-base tabular-nums">
+              <div className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl bg-slate-950/82 border border-white/15 text-white">
+                <span className="block text-[9px] font-mono text-white/60 uppercase leading-none">Time</span>
+                <span className="font-mono font-bold text-xs sm:text-base tabular-nums leading-tight">
                   {formatRaceMs(hudState.elapsedMs)}
                 </span>
               </div>
 
-              <div className="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-white/15 text-white hidden md:block">
-                <span className="block text-[10px] font-mono text-white/65 uppercase">Speed</span>
-                <span className="font-mono font-semibold text-base tabular-nums">
-                  {hudState.speedKmh} <span className="text-[10px] text-white/60">km/h</span>
-                </span>
+              <div className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl bg-slate-950/82 border border-sky-400/30 text-white min-w-[74px] sm:min-w-[92px]">
+                <div className="flex items-baseline justify-between gap-1">
+                  <span className="font-mono font-extrabold text-sm sm:text-lg tabular-nums leading-none text-sky-300">
+                    {hudState.speedKmh}
+                  </span>
+                  <span className="text-[9px] font-mono text-white/60">KM/H</span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden mt-1">
+                  <div
+                    className={`h-full transition-all duration-75 ${
+                      hudState.speedKmh > 175
+                        ? "bg-yellow-400"
+                        : hudState.speedKmh > 125
+                        ? "bg-sky-400"
+                        : "bg-emerald-400"
+                    }`}
+                    style={{ width: `${Math.min(100, (hudState.speedKmh / 225) * 100)}%` }}
+                  />
+                </div>
               </div>
             </div>
 
-            {/* Top-Right Item & Drift Meter */}
-            <div className="absolute top-3 right-3 flex items-center gap-2">
+            {/* Right Controls Toolbar + Item Box */}
+            <div className="flex items-center gap-1.5 pointer-events-auto">
               {hudState.driftPct > 5 && (
-                <div className="px-3 py-2 rounded-xl bg-slate-950/80 border border-white/15 text-white pointer-events-none">
-                  <span className="block text-[10px] font-mono text-white/70 uppercase">
+                <div className="px-2.5 py-1.5 rounded-xl bg-slate-950/85 border border-yellow-400/40 text-white pointer-events-none">
+                  <span className="block text-[9px] font-mono text-yellow-300 uppercase leading-none">
                     Turbo
                   </span>
-                  <div className="w-16 h-2 rounded-full bg-white/20 overflow-hidden mt-1">
+                  <div className="w-12 sm:w-16 h-2 rounded-full bg-white/20 overflow-hidden mt-1">
                     <div
                       className={`h-full transition-all duration-75 ${
                         hudState.driftPct >= 95 ? "bg-sky-400" : "bg-yellow-400"
@@ -2601,128 +2749,196 @@ export default function BuggyBlitzGame({
                 type="button"
                 onClick={activatePowerUp}
                 disabled={!hudState.powerUp}
-                className={`px-3.5 py-2 rounded-xl border text-left transition-all ${
+                className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-left transition-all ${
                   hudState.powerUp
-                    ? "bg-slate-950/90 border-yellow-400 text-white cursor-pointer"
-                    : "bg-slate-950/75 border-white/15 text-white/55 cursor-default"
+                    ? "bg-slate-950/92 border-yellow-400 text-white cursor-pointer"
+                    : "bg-slate-950/75 border-white/15 text-white/50 cursor-default"
                 }`}
               >
-                <span className="block text-[10px] font-mono uppercase">
-                  {hudState.powerUp ? "Item [Space]" : "Item Box"}
+                {hudState.powerUp === "SHIELD" && <Shield className="w-4 h-4 text-sky-400 shrink-0" />}
+                {hudState.powerUp === "ZAP" && <Zap className="w-4 h-4 text-purple-400 shrink-0" />}
+                {hudState.powerUp === "NITRO" && <Sparkles className="w-4 h-4 text-yellow-400 shrink-0" />}
+                <span className="font-display font-bold text-xs whitespace-nowrap">
+                  {hudState.powerUp ? POWERUP_META[hudState.powerUp].label : "No Item"}
                 </span>
-                <span className="font-display font-bold text-sm flex items-center gap-1.5 mt-0.5">
-                  {hudState.powerUp === "SHIELD" && <Shield className="w-4 h-4 text-sky-400" />}
-                  {hudState.powerUp === "ZAP" && <Zap className="w-4 h-4 text-purple-400" />}
-                  {hudState.powerUp === "NITRO" && <Sparkles className="w-4 h-4 text-yellow-400" />}
-                  <span>
-                    {hudState.powerUp ? POWERUP_META[hudState.powerUp].label : "Empty"}
-                  </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCameraMode((prev) => (prev === "CHASE" ? "WIDE" : "CHASE"))}
+                aria-label="Toggle camera angle"
+                title="Camera [C]"
+                className="w-9 h-9 rounded-xl bg-slate-950/82 border border-white/20 text-white flex items-center justify-center active:scale-95"
+              >
+                <Camera className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={resetLocalToTrack}
+                aria-label="Reset buggy onto track"
+                title="Reset [R]"
+                className="w-9 h-9 rounded-xl bg-slate-950/82 border border-white/20 text-white flex items-center justify-center active:scale-95"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={muted ? "Unmute race audio" : "Mute race audio"}
+                className="w-9 h-9 rounded-xl bg-slate-950/82 border border-white/20 text-white flex items-center justify-center active:scale-95"
+              >
+                {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+                className="w-9 h-9 rounded-xl bg-slate-950/82 border border-white/20 text-white flex items-center justify-center active:scale-95"
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={leaveRoomToMenu}
+                aria-label="Exit race"
+                className="w-9 h-9 rounded-xl bg-red-950/85 border border-red-400/40 text-red-200 flex items-center justify-center active:scale-95"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Minimap tucked safely top-right BELOW icon strip so thumbs NEVER collide! */}
+          <canvas
+            ref={minimapRef}
+            width={136}
+            height={102}
+            className="absolute top-14 sm:top-16 right-[max(0.75rem,env(safe-area-inset-right))] lg:top-auto lg:bottom-4 lg:right-4 z-10 w-[108px] h-[82px] sm:w-[132px] sm:h-[98px] lg:w-[164px] lg:h-[124px] rounded-xl border border-white/20 pointer-events-none"
+          />
+
+          {/* Event Banner / Wrong Way Warning */}
+          {(hudState.wrongWay || hudState.eventBanner) && (
+            <div className="absolute top-16 sm:top-20 inset-x-0 z-20 flex justify-center pointer-events-none px-4">
+              <div
+                className={`px-5 py-1.5 rounded-full font-display font-bold text-xs sm:text-sm tracking-wide border shadow-lg ${
+                  hudState.wrongWay
+                    ? "bg-red-950/92 border-red-400 text-red-200"
+                    : "bg-slate-950/88 border-yellow-400/70 text-yellow-300"
+                }`}
+              >
+                {hudState.wrongWay ? "WRONG WAY — TURN AROUND" : hudState.eventBanner}
+              </div>
+            </div>
+          )}
+
+          {/* Countdown Overlay */}
+          {phase === "COUNTDOWN" && countdownVal !== null && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/30 pointer-events-none">
+              <div className="text-center">
+                <p className="text-xs font-mono uppercase tracking-[0.25em] text-white/90 mb-2">
+                  {activeTrackConfig.name}
+                </p>
+                <span className="font-display font-extrabold text-8xl sm:text-9xl text-yellow-400 drop-shadow-lg tabular-nums">
+                  {countdownVal}
                 </span>
+              </div>
+            </div>
+          )}
+
+          {/* Disconnect warning banner during race */}
+          {roomError && isMultiplayerMode && (
+            <div className="absolute top-28 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-xl bg-coral/90 text-white text-xs font-medium shadow-lg pointer-events-none">
+              {roomError}
+            </div>
+          )}
+
+          {/* Authentic Mobile Landscape Arcade Racing Controls (multi-touch pointerId safe) */}
+          <div
+            className={`${
+              isTouchDevice ? "flex" : "flex lg:hidden"
+            } absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 items-end justify-between pointer-events-none select-none touch-none`}
+          >
+            {/* Left Thumb Zone: Wide Steering Arrows + Compact Brake/Reverse */}
+            <div className="flex items-end gap-2 sm:gap-2.5 pointer-events-auto">
+              <button
+                type="button"
+                {...bindTouchKey("left")}
+                aria-label="Steer left"
+                className={`w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] rounded-2xl border-2 flex items-center justify-center transition-transform touch-none ${
+                  activeTouch.left
+                    ? "bg-primary border-sky-300 text-white scale-95 shadow-lg shadow-primary/40"
+                    : "bg-slate-950/70 border-white/30 text-white"
+                }`}
+              >
+                <ChevronLeft className="w-10 h-10 stroke-[2.8]" />
+              </button>
+              <button
+                type="button"
+                {...bindTouchKey("right")}
+                aria-label="Steer right"
+                className={`w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] rounded-2xl border-2 flex items-center justify-center transition-transform touch-none ${
+                  activeTouch.right
+                    ? "bg-primary border-sky-300 text-white scale-95 shadow-lg shadow-primary/40"
+                    : "bg-slate-950/70 border-white/30 text-white"
+                }`}
+              >
+                <ChevronRight className="w-10 h-10 stroke-[2.8]" />
+              </button>
+              <button
+                type="button"
+                {...bindTouchKey("down")}
+                aria-label="Brake or reverse"
+                className={`w-14 h-12 sm:w-16 sm:h-14 rounded-2xl border-2 font-display font-extrabold text-[10px] sm:text-xs uppercase tracking-wide flex items-center justify-center transition-transform touch-none ${
+                  activeTouch.down
+                    ? "bg-red-600 border-red-300 text-white scale-95"
+                    : "bg-slate-950/70 border-red-400/50 text-red-200"
+                }`}
+              >
+                Brake
               </button>
             </div>
 
-            {/* Event Banner / Wrong Way Warning */}
-            {(hudState.wrongWay || hudState.eventBanner) && (
-              <div className="absolute top-20 inset-x-0 flex justify-center pointer-events-none">
-                <div
-                  className={`px-5 py-1.5 rounded-full font-display font-bold text-sm tracking-wide border ${
-                    hudState.wrongWay
-                      ? "bg-red-950/90 border-red-400 text-red-200"
-                      : "bg-slate-950/85 border-yellow-400/60 text-yellow-300"
-                  }`}
-                >
-                  {hudState.wrongWay ? "WRONG WAY — TURN AROUND" : hudState.eventBanner}
-                </div>
-              </div>
-            )}
-
-            {/* Corner Minimap Overlay */}
-            <canvas
-              ref={minimapRef}
-              width={156}
-              height={118}
-              className="absolute right-3 bottom-24 lg:bottom-3 rounded-xl border border-white/20 pointer-events-none"
-            />
-
-            {/* Countdown Overlay */}
-            {phase === "COUNTDOWN" && countdownVal !== null && (
-              <div className="absolute inset-0 flex items-center justify-center bg-slate-950/30 pointer-events-none">
-                <div className="text-center">
-                  <p className="text-xs font-mono uppercase tracking-[0.25em] text-white/90 mb-2">
-                    Get Ready
-                  </p>
-                  <span className="font-display font-extrabold text-8xl text-yellow-400 drop-shadow-lg tabular-nums">
-                    {countdownVal}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* Disconnect warning banner during race */}
-            {roomError && isMultiplayerMode && (
-              <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-xl bg-coral/90 text-white text-xs font-medium shadow-lg pointer-events-none">
-                {roomError}
-              </div>
-            )}
-
-            {/* Mobile / Touch Controls */}
-            <div className="lg:hidden absolute bottom-3 inset-x-3 flex items-end justify-between pointer-events-none select-none touch-none">
-              <div className="flex gap-2 pointer-events-auto">
+            {/* Right Thumb Zone: Item / Nitro + Drift + Big Accelerator Gas Pedal */}
+            <div className="flex items-end gap-2 sm:gap-2.5 pointer-events-auto">
+              {hudState.powerUp && (
                 <button
                   type="button"
-                  {...bindTouchKey("left")}
-                  aria-label="Steer left"
-                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-slate-950/80 border border-white/25 text-white font-display font-bold text-xl active:bg-primary touch-none"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    activatePowerUp();
+                  }}
+                  aria-label="Use power up item"
+                  className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl bg-coral border-2 border-yellow-300 text-white font-display font-extrabold text-[10px] uppercase flex flex-col items-center justify-center gap-0.5 shadow-lg shadow-coral/40 active:scale-95 touch-none"
                 >
-                  ◀
+                  <Flame className="w-5 h-5" />
+                  <span>{hudState.powerUp}</span>
                 </button>
-                <button
-                  type="button"
-                  {...bindTouchKey("right")}
-                  aria-label="Steer right"
-                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-slate-950/80 border border-white/25 text-white font-display font-bold text-xl active:bg-primary touch-none"
-                >
-                  ▶
-                </button>
-                <button
-                  type="button"
-                  {...bindTouchKey("down")}
-                  aria-label="Brake or reverse"
-                  className="px-3 h-12 sm:h-14 rounded-2xl bg-slate-950/80 border border-white/25 text-white font-display font-bold text-xs uppercase active:bg-coral touch-none"
-                >
-                  Brake
-                </button>
-              </div>
-
-              <div className="flex gap-2 pointer-events-auto">
-                {hudState.powerUp && (
-                  <button
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      activatePowerUp();
-                    }}
-                    aria-label="Use item"
-                    className="px-3 h-12 sm:h-14 rounded-2xl bg-coral text-white font-display font-bold text-xs uppercase active:scale-95 touch-none"
-                  >
-                    Item
-                  </button>
-                )}
-                <button
-                  type="button"
-                  {...bindTouchKey("drift")}
-                  className="px-3 h-12 sm:h-14 rounded-2xl bg-yellow-400/95 text-slate-950 font-display font-bold text-xs uppercase active:scale-95 touch-none"
-                >
-                  Drift
-                </button>
-                <button
-                  type="button"
-                  {...bindTouchKey("up")}
-                  className="px-4 h-12 sm:h-14 rounded-2xl bg-primary text-white font-display font-bold text-sm uppercase active:scale-95 touch-none"
-                >
-                  Gas
-                </button>
-              </div>
+              )}
+              <button
+                type="button"
+                {...bindTouchKey("drift")}
+                aria-label="Drift and charge turbo"
+                className={`w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl border-2 font-display font-extrabold text-[11px] uppercase tracking-wide flex items-center justify-center transition-transform touch-none ${
+                  activeTouch.drift
+                    ? "bg-yellow-300 border-white text-slate-950 scale-95 shadow-lg shadow-yellow-400/50"
+                    : "bg-yellow-400/88 border-yellow-200 text-slate-950"
+                }`}
+              >
+                Drift
+              </button>
+              <button
+                type="button"
+                {...bindTouchKey("up")}
+                aria-label="Accelerate gas pedal"
+                className={`w-[72px] h-[94px] sm:w-[82px] sm:h-[108px] rounded-2xl border-2 font-display font-extrabold text-sm uppercase tracking-wider flex flex-col items-center justify-center gap-1 transition-transform touch-none ${
+                  activeTouch.up
+                    ? "bg-emerald-400 border-white text-slate-950 scale-95 shadow-lg shadow-emerald-400/50"
+                    : "bg-emerald-500/88 border-emerald-200 text-slate-950"
+                }`}
+              >
+                <Zap className="w-6 h-6 fill-current" />
+                <span>Gas</span>
+              </button>
             </div>
           </div>
         </div>

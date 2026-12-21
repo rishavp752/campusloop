@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { siteConfig } from "@/config/site";
 import Avatar from "@/components/ui/Avatar";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Trophy } from "lucide-react";
 import { motion } from "framer-motion";
 import { getCached, setCached } from "@/lib/fast-cache";
 
@@ -75,13 +75,9 @@ export default function LeaderboardPage() {
   }, [timeframe, selectedCollege, selectedDept]);
 
   return (
-    <div className="max-w-5xl mx-auto px-6 md:px-10 py-10 md:py-14 flex flex-col gap-8">
-      {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-      >
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 md:px-10 py-8 md:py-12 flex flex-col gap-6 md:gap-8">
+      {/* Header — 0ms instant mount */}
+      <div>
         <p className="text-xs font-medium text-primary mb-2">
           Campus Recognition
         </p>
@@ -91,10 +87,10 @@ export default function LeaderboardPage() {
         <p className="text-sm text-muted mt-2 max-w-xl leading-relaxed">
           Positive peer recognition across colleges and universities ranked by verified Green Flags.
         </p>
-      </motion.div>
+      </div>
 
       {/* Underline Tabs */}
-      <div className="flex items-center gap-8 hairline-b">
+      <div className="flex items-center gap-6 sm:gap-8 hairline-b overflow-x-auto no-scrollbar">
         {TIMEFRAMES.map((tab) => {
           const isActive = timeframe === tab.id;
           return (
@@ -185,59 +181,74 @@ export default function LeaderboardPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-8">
-          {/* ARCHITECTURAL TOP 3 PODIUM */}
+          {/* ARCHITECTURAL TOP 3 PODIUM (Gold / Silver / Bronze) */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {leaderboard.slice(0, 3).map((item, idx) => {
-              const isFirst = idx === 0;
+              const podium =
+                idx === 0
+                  ? {
+                      border: "border-amber-400/60 hover:border-amber-400",
+                      accent: "text-amber-600 dark:text-amber-400",
+                      bar: "bg-amber-400",
+                      ring: "ring-2 ring-amber-400/50",
+                      label: "01 · Top Ranked",
+                    }
+                  : idx === 1
+                  ? {
+                      border: "border-slate-300 dark:border-slate-600 hover:border-primary/40",
+                      accent: "text-slate-600 dark:text-slate-300",
+                      bar: "bg-slate-400",
+                      ring: "ring-2 ring-slate-300/60 dark:ring-slate-600/60",
+                      label: "02 · Runner-Up",
+                    }
+                  : {
+                      border: "border-orange-300/70 dark:border-orange-500/40 hover:border-orange-400",
+                      accent: "text-orange-600 dark:text-orange-400",
+                      bar: "bg-orange-400",
+                      ring: "ring-2 ring-orange-300/60 dark:ring-orange-500/40",
+                      label: "03 · Podium",
+                    };
+
               return (
-                <motion.div
+                <Link
                   key={item.id}
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: idx * 0.07, duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+                  href={`/u/${item.username}`}
+                  className={`relative overflow-hidden flex flex-col rounded-2xl p-5 border bg-surface-elevated transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.99] group ${podium.border}`}
                 >
-                  <Link
-                    href={`/u/${item.username}`}
-                    className={`flex flex-col rounded-xl p-5 border bg-surface-elevated transition-all hover:-translate-y-0.5 group ${
-                      isFirst ? "border-primary/50" : "border-border hover:border-primary/40"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-4">
-                      <span
-                        className={`font-mono text-xs font-semibold tabular-nums ${
-                          isFirst ? "text-primary" : "text-muted"
-                        }`}
-                      >
-                        {String(idx + 1).padStart(2, "0")}
-                      </span>
-                      <span className="font-mono text-xs text-green tabular-nums">
-                        {item.greenPercentage}% positive
-                      </span>
-                    </div>
+                  <div className={`absolute top-0 inset-x-0 h-[3px] ${podium.bar}`} />
+                  <div className="flex items-center justify-between mb-4">
+                    <span className={`font-mono text-xs font-semibold tabular-nums inline-flex items-center gap-1.5 ${podium.accent}`}>
+                      {idx === 0 && <Trophy className="w-3.5 h-3.5" />}
+                      <span>{podium.label}</span>
+                    </span>
+                    <span className="font-mono text-xs text-green font-semibold tabular-nums">
+                      {item.greenPercentage}%
+                    </span>
+                  </div>
 
-                    <div className="flex items-center gap-3.5">
-                      <Avatar
-                        name={item.displayName}
-                        username={item.username}
-                        src={item.avatarUrl}
-                        size="lg"
-                      />
-                      <div className="min-w-0">
-                        <p className="font-display font-semibold text-base text-text truncate group-hover:text-primary transition-colors">
-                          {item.displayName}
-                        </p>
-                        <p className="text-xs text-muted truncate">
-                          @{item.username} · {item.college || (item.department ? item.department.replace("Engineering", "Engg") : "Student")}
-                        </p>
-                      </div>
+                  <div className="flex items-center gap-3.5">
+                    <Avatar
+                      name={item.displayName}
+                      username={item.username}
+                      src={item.avatarUrl}
+                      size="lg"
+                      className={podium.ring}
+                    />
+                    <div className="min-w-0">
+                      <p className="font-display font-semibold text-base text-text truncate group-hover:text-primary transition-colors">
+                        {item.displayName}
+                      </p>
+                      <p className="text-xs text-muted truncate">
+                        @{item.username} · {item.college || (item.department ? item.department.replace("Engineering", "Engg") : "Student")}
+                      </p>
                     </div>
+                  </div>
 
-                    <div className="mt-4 pt-3 border-t border-border flex items-center justify-between text-xs text-muted font-mono tabular-nums">
-                      <span>{item.greenCount} green flags</span>
-                      <ArrowUpRight className="w-3.5 h-3.5 group-hover:text-primary transition-colors" />
-                    </div>
-                  </Link>
-                </motion.div>
+                  <div className="mt-4 pt-3 border-t border-border flex items-center justify-between text-xs text-muted font-mono tabular-nums">
+                    <span>{item.greenCount} green flags</span>
+                    <ArrowUpRight className="w-3.5 h-3.5 group-hover:text-primary transition-colors" />
+                  </div>
+                </Link>
               );
             })}
           </div>

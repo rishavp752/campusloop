@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { formatRelativeTime } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
+import { invalidateCache } from "@/lib/fast-cache";
 import {
   Shield,
   CheckCircle2,
@@ -116,6 +118,7 @@ export default function PostCard({ post }: { post: PostItem }) {
       if (Array.isArray(data?.userReactions)) {
         setUserReactions(data.userReactions);
       }
+      invalidateCache("posts:");
     } catch {
       setUserReactions(prevUserReactions);
       setReactions(prevReactions);
@@ -132,8 +135,29 @@ export default function PostCard({ post }: { post: PostItem }) {
     }
     if (!poll || poll.isExpired || poll.userSelectedOptionId === optionId || isVotingPoll) return;
 
+    const prevPoll = poll;
+    const isSwitch = Boolean(poll.userSelectedOptionId);
+    const nextTotal = isSwitch ? poll.totalVotes : poll.totalVotes + 1;
+    const nextOptions = poll.options.map((opt) => {
+      let nextVotes = opt.votesCount;
+      if (opt.id === poll.userSelectedOptionId) nextVotes = Math.max(0, nextVotes - 1);
+      if (opt.id === optionId) nextVotes += 1;
+      return {
+        ...opt,
+        votesCount: nextVotes,
+        percentage: nextTotal > 0 ? Math.round((nextVotes / nextTotal) * 100) : 0,
+      };
+    });
+
     setErrorMessage(null);
     setIsVotingPoll(true);
+    setPoll({
+      ...poll,
+      totalVotes: nextTotal,
+      userSelectedOptionId: optionId,
+      options: nextOptions,
+    });
+
     try {
       const res = await fetch(`/api/posts/${post.id}/poll-vote`, {
         method: "POST",
@@ -143,6 +167,7 @@ export default function PostCard({ post }: { post: PostItem }) {
       const data = await res.json().catch(() => null);
       if (res.ok && data?.poll) {
         setPoll(data.poll);
+        invalidateCache("posts:");
       } else if (res.ok && data?.options) {
         setPoll((prev) =>
           prev
@@ -154,10 +179,13 @@ export default function PostCard({ post }: { post: PostItem }) {
               }
             : prev
         );
+        invalidateCache("posts:");
       } else {
+        setPoll(prevPoll);
         setErrorMessage(data?.error || "Failed to cast poll vote.");
       }
     } catch {
+      setPoll(prevPoll);
       setErrorMessage("Failed to cast poll vote.");
     } finally {
       setIsVotingPoll(false);
@@ -208,6 +236,7 @@ export default function PostCard({ post }: { post: PostItem }) {
         setComments((prev) => [...prev, data.comment]);
         setCommentsCount((prev) => prev + 1);
         setCommentInput("");
+        invalidateCache("posts:");
       } else {
         setErrorMessage(data?.error || "Could not submit comment.");
       }
@@ -229,13 +258,7 @@ export default function PostCard({ post }: { post: PostItem }) {
   }
 
   return (
-    <motion.article
-      initial={{ opacity: 0, y: 14 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.15 }}
-      transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-      className="hairline-b pb-7 mb-7 last:border-b-0"
-    >
+    <article className="hairline-b pb-7 mb-7 last:border-b-0">
       {/* Header Row: Clean Unboxed Metadata */}
       <div className="flex items-center justify-between gap-2.5 flex-wrap">
         <div className="flex items-center gap-2.5">
@@ -279,7 +302,7 @@ export default function PostCard({ post }: { post: PostItem }) {
                 <button
                   key={opt.id}
                   type="button"
-                  disabled={hasVoted || isVotingPoll}
+                  disabled={isSelected || isVotingPoll || poll.isExpired}
                   onClick={() => handleVotePoll(opt.id)}
                   className={`relative w-full text-left rounded-lg overflow-hidden py-2.5 px-4 flex items-center justify-between text-sm transition-colors ${
                     isSelected
@@ -326,12 +349,11 @@ export default function PostCard({ post }: { post: PostItem }) {
             const isActive = userReactions.includes(type);
 
             return (
-              <motion.button
+              <button
                 key={type}
                 type="button"
-                whileTap={{ scale: 0.92 }}
                 onClick={() => handleReaction(type)}
-                className={`transition-colors font-sans cursor-pointer flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs ${
+                className={`transition-all active:scale-95 font-sans cursor-pointer flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs ${
                   isActive
                     ? "text-primary font-medium bg-primary/10"
                     : "text-muted hover:text-text hover:bg-soft"
@@ -339,7 +361,7 @@ export default function PostCard({ post }: { post: PostItem }) {
               >
                 <span>{label}</span>
                 <span className="font-mono tabular-nums">{count}</span>
-              </motion.button>
+              </button>
             );
           })}
         </div>
@@ -389,9 +411,9 @@ export default function PostCard({ post }: { post: PostItem }) {
               </form>
             ) : (
               <p className="text-xs text-muted mb-3">
-                <a href="/login" className="text-primary hover:underline">
+                <Link href="/login" className="text-primary hover:underline font-medium">
                   Sign in
-                </a>{" "}
+                </Link>{" "}
                 to join this campus discussion.
               </p>
             )}
@@ -422,6 +444,6 @@ export default function PostCard({ post }: { post: PostItem }) {
           </motion.div>
         )}
       </AnimatePresence>
-    </motion.article>
+    </article>
   );
 }

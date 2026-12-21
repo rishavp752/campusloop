@@ -124,6 +124,12 @@
     transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
   }
 
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
   h1, h2, h3, .font-display, .font-sora {
     font-family: 'Bricolage Grotesque', 'Outfit', sans-serif;
   }
@@ -261,6 +267,14 @@
   background: var(--muted);
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Glass Crack Impact Shudder */
 @keyframes impact-shudder {
   0% { transform: translate(0, 0) rotate(0deg); }
@@ -311,6 +325,30 @@
   -webkit-backdrop-filter: blur(20px);
   border-color: var(--border);
   box-shadow: none;
+}
+
+/* Lighter GPU compositing on mobile for smooth 60fps scrolling */
+@media (max-width: 1023px) {
+  .glass {
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .dark .glass {
+    background: rgba(17, 17, 21, 0.94);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .glass-strong {
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .dark .glass-strong {
+    background: rgba(8, 9, 14, 0.95);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
 }
 
 /* Luminous Frosted Studio Depth on Light Mode elevated cards */

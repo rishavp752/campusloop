@@ -42,7 +42,11 @@ export default async function UserProfilePage({
         where: { isHidden: false },
         take: 5,
         orderBy: { createdAt: "desc" },
-        include: { post: true },
+        select: {
+          id: true,
+          content: true,
+          createdAt: true,
+        },
       },
     },
   });
@@ -150,7 +154,7 @@ export default async function UserProfilePage({
   const showSocials = user.profile?.showSocials ?? true;
 
   const displayName = user.profile?.displayName || user.username;
-  const college = user.profile?.college || "CampusLoop Member";
+  const college = user.profile?.college || "Hive Member";
   const dept = user.profile?.department || "Student";
   const year = user.profile?.academicYear || "Student";
   const joinDate = new Date(user.createdAt).toLocaleDateString("en-US", {

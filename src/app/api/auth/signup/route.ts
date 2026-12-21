@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth";
 import { safeParseJson, safeTrim, verifySameOrigin } from "@/lib/security";
 import { getClientIp, checkFixedWindowLimit } from "@/lib/rateLimit";
+import { invalidateServerCache } from "@/lib/server-cache";
 
 export async function POST(req: Request) {
   try {
@@ -143,7 +144,7 @@ export async function POST(req: Request) {
         data: {
           userId: user.id,
           type: "SYSTEM",
-          title: "Welcome to CampusLoop!",
+          title: "Welcome to Hive!",
           message: "Your student account is live. Explore profiles across campuses, set your bio, and join the conversation.",
           link: `/u/${user.username}`,
         },
@@ -154,6 +155,8 @@ export async function POST(req: Request) {
 
     // Create session and set cookie
     await createSession(newUser.id);
+    invalidateServerCache("discover:");
+    invalidateServerCache("leaderboard:");
 
     return NextResponse.json(
       {

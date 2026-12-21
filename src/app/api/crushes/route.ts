@@ -46,7 +46,7 @@ export async function GET() {
         id: sc.recipient.id,
         username: sc.recipient.username,
         displayName: sc.recipient.profile?.displayName || sc.recipient.username,
-        college: sc.recipient.profile?.college || "CampusLoop Member",
+        college: sc.recipient.profile?.college || "Hive Member",
         department: sc.recipient.profile?.department || "Student",
         academicYear: sc.recipient.profile?.academicYear || "Student",
         avatarUrl: sc.recipient.profile?.avatarUrl,

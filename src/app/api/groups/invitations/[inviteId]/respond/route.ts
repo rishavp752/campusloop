@@ -99,6 +99,18 @@ export async function POST(
       return NextResponse.json({ error: "This invitation has already been handled." }, { status: 409 });
     }
 
+    prisma.notification
+      .create({
+        data: {
+          userId: invite.inviterId,
+          type: "GROUP_INVITE_ACCEPTED",
+          title: "Group Invite Accepted",
+          message: `@${user.username} joined "${invite.group.name}".`,
+          link: "/groups",
+        },
+      })
+      .catch((err) => console.error("Invite accept notification error:", err));
+
     return NextResponse.json({
       success: true,
       status: "ACCEPTED",

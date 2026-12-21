@@ -76,7 +76,7 @@ const STEPS = [
   },
   {
     index: "04",
-    title: "Campus Buzz & Polls",
+    title: "Hive Buzz & Polls",
     subtitle: "Real threads without social pressure",
   },
 ];
@@ -159,49 +159,21 @@ export default function LandingShowcase({
       {/* ================= HERO SECTION ================= */}
       <section
         ref={heroContainerRef}
-        className="max-w-6xl mx-auto px-6 md:px-10 pt-10 md:pt-16 pb-12"
+        className="max-w-6xl mx-auto px-4 sm:px-6 md:px-10 pt-8 md:pt-14 pb-12"
       >
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-end">
           <div className="lg:col-span-8">
-            <motion.p
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, ease: REVEAL_EASE }}
-              className="text-xs font-medium text-muted mb-4 tracking-wide"
-            >
+            <p className="text-xs font-medium text-muted mb-4 tracking-wide">
               Open to All Colleges · Independent Student Network
-            </motion.p>
+            </p>
 
-            <h1 className="font-display font-bold text-[clamp(2.5rem,5.2vw,4.5rem)] leading-[1.04] tracking-[-0.04em] text-text text-balance">
-              <span className="block overflow-hidden">
-                <motion.span
-                  initial={{ y: "100%", opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ duration: 0.65, ease: REVEAL_EASE }}
-                  className="block"
-                >
-                  Where campus reputation
-                </motion.span>
-              </span>
-              <span className="block overflow-hidden">
-                <motion.span
-                  initial={{ y: "100%", opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ duration: 0.65, delay: 0.08, ease: REVEAL_EASE }}
-                  className="block text-primary"
-                >
-                  meets honest conversation.
-                </motion.span>
-              </span>
+            <h1 className="font-display font-bold text-[clamp(2.4rem,5.2vw,4.5rem)] leading-[1.04] tracking-[-0.04em] text-text text-balance">
+              <span className="block">Where campus reputation</span>
+              <span className="block text-primary">meets honest conversation.</span>
             </h1>
           </div>
 
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.16, ease: REVEAL_EASE }}
-            className="lg:col-span-4 flex flex-col gap-5 pb-1"
-          >
+          <div className="lg:col-span-4 flex flex-col gap-5 pb-1">
             <p className="text-[15px] leading-relaxed text-muted">
               A quiet, high-trust space built for students across colleges and universities to recognize peers, share candid campus polls, and connect without personal email or phone exposure.
             </p>
@@ -209,7 +181,7 @@ export default function LandingShowcase({
               <Link
                 prefetch={process.env.NODE_ENV === "production"}
                 href="/signup"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0 active:scale-[0.98]"
               >
                 <span>Join your campus</span>
                 <ArrowRight className="w-4 h-4" />
@@ -223,22 +195,17 @@ export default function LandingShowcase({
                 <ArrowUpRight className="w-4 h-4" />
               </Link>
             </div>
-          </motion.div>
+          </div>
         </div>
 
         {/* Parallax Architectural Hero Visual */}
-        <motion.div
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.75, delay: 0.22, ease: REVEAL_EASE }}
-          className="relative mt-10 md:mt-14 aspect-[16/9] max-h-[540px] w-full rounded-2xl overflow-hidden border border-border bg-soft"
-        >
+        <div className="relative mt-10 md:mt-14 aspect-[16/9] max-h-[540px] w-full rounded-2xl overflow-hidden border border-border bg-soft">
           {/* Fallback architectural gradient mesh */}
           <div
             aria-hidden="true"
             className="absolute inset-0 bg-gradient-to-br from-soft via-bg to-soft flex items-center justify-center"
           >
-            <span className="font-display text-sm text-muted">CampusLoop · Multi-Campus Commons</span>
+            <span className="font-display text-sm text-muted">Hive · Multi-Campus Commons</span>
           </div>
 
           <motion.img
@@ -265,7 +232,7 @@ export default function LandingShowcase({
               Recovery-key authentication. Zero personal contact collection.
             </p>
           </div>
-        </motion.div>
+        </div>
 
         {/* 4-Column Capability Index Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 border-b border-border mt-2">
@@ -565,7 +532,7 @@ export default function LandingShowcase({
               </div>
             </motion.div>
 
-            {/* STEP 04: Campus Buzz & Live Polls */}
+            {/* STEP 04: Hive Buzz & Live Polls */}
             <motion.div
               id="story-step-3"
               initial={{ opacity: 0, y: 28 }}
@@ -588,7 +555,7 @@ export default function LandingShowcase({
               <div className="p-6 md:p-8 space-y-5">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs text-primary tabular-nums">
-                    04 · Campus Buzz & Polls
+                    04 · Hive Buzz & Polls
                   </span>
                   <MessageSquare className="w-4 h-4 text-muted" />
                 </div>
@@ -672,7 +639,7 @@ export default function LandingShowcase({
 
             <div className="flex flex-wrap items-center gap-4">
               <Link
-                prefetch={process.env.NODE_ENV === "production"}
+                prefetch={false}
                 href="/race"
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-primary text-on-primary text-sm font-semibold hover:bg-primary-hover transition-colors whitespace-nowrap"
               >
@@ -681,7 +648,7 @@ export default function LandingShowcase({
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <span className="text-xs font-mono text-muted">
-                Solo AI Bots · Friends Invite Rooms · 3 Circuits
+                Solo AI Bots · Friends Invite Rooms · 4 Circuits
               </span>
             </div>
           </div>
@@ -747,7 +714,7 @@ export default function LandingShowcase({
         >
           <div className="max-w-xl">
             <h2 className="font-display font-bold text-2xl md:text-4xl tracking-tight text-text text-balance">
-              Ready to step into your campus loop?
+              Ready to step into Hive?
             </h2>
             <p className="text-sm text-muted mt-2.5 leading-relaxed">
               Create your student profile in thirty seconds using a private recovery key. No personal email or phone number needed.
@@ -768,7 +735,7 @@ export default function LandingShowcase({
 
         <footer className="mt-14 pt-6 border-t border-border text-xs text-muted flex flex-col sm:flex-row items-center justify-between gap-4">
           <p>
-            © {new Date().getFullYear()} CampusLoop · Independently operated for students across colleges &amp; universities.
+            © {new Date().getFullYear()} Hive · Independently operated for students across colleges &amp; universities.
           </p>
           <div className="flex items-center gap-6">
             <Link prefetch={process.env.NODE_ENV === "production"} href="/community-guidelines" className="hover:text-text transition-colors">

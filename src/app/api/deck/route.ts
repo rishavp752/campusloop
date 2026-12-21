@@ -74,7 +74,7 @@ export async function GET() {
         username: u.username,
         displayName: u.profile?.displayName || u.username,
         bio: u.profile?.bio || "",
-        college: u.profile?.college || "CampusLoop Member",
+        college: u.profile?.college || "Hive Member",
         department: u.profile?.department || "Student",
         academicYear: u.profile?.academicYear || "Student",
         avatarUrl: u.profile?.avatarUrl,

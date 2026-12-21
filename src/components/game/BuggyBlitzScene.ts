@@ -519,18 +519,26 @@ export function buildBuggyBlitzScene(
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  const isMobileViewport = typeof window !== "undefined" && window.innerWidth < 1024;
+  renderer.setPixelRatio(
+    isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileViewport ? 1.5 : 2)
+  );
   renderer.shadowMap.enabled = !isSoftwareGl;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setSize(mount.clientWidth || 800, mount.clientHeight || 500);
   mount.innerHTML = "";
   mount.appendChild(renderer.domElement);
 
-  const maxAniso = isSoftwareGl ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const onContextLost = (e: Event) => {
+    e.preventDefault();
+  };
+  renderer.domElement.addEventListener("webglcontextlost", onContextLost, false);
+
+  const maxAniso = isSoftwareGl ? 1 : Math.min(isMobileViewport ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(cfg.palette.sky);
-  scene.fog = new THREE.Fog(cfg.palette.fog, 140, 490);
+  scene.fog = new THREE.Fog(cfg.palette.fog, 210, 760);
 
   // Mandatory Studio Environment Reflection Map
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -540,10 +548,10 @@ export function buildBuggyBlitzScene(
   disposables.push(envTexture);
 
   const camera = new THREE.PerspectiveCamera(
-    64,
+    65,
     (mount.clientWidth || 800) / Math.max(1, mount.clientHeight || 500),
     0.5,
-    750
+    1200
   );
 
   // Warm Key + Cool Hemisphere Lighting Rig
@@ -567,10 +575,10 @@ export function buildBuggyBlitzScene(
   const trackGroup = new THREE.Group();
   scene.add(trackGroup);
 
-  // 1. Vast Ocean / Lava Floor extending to horizon
+  // 1. Vast Ocean / Lava Floor extending to horizon (sized for grand circuits)
   const waterTex = createWaterTexture(cfg.palette.water, cfg.palette.shore);
   waterTex.anisotropy = maxAniso;
-  const waterGeo = new THREE.PlaneGeometry(2400, 2400);
+  const waterGeo = new THREE.PlaneGeometry(3800, 3800);
   const waterMat = new THREE.MeshStandardMaterial({
     map: waterTex,
     roughness: 0.35,
@@ -669,6 +677,27 @@ export function buildBuggyBlitzScene(
   gantryGroup.add(pL, pR, banner);
   trackGroup.add(gantryGroup);
   disposables.push(checkerTex, pillarMat, pillarGeo);
+
+  // 6b. Mid-Circuit Glowing Checkpoint Speed Arches for excitement & landmarks
+  const archGlowMat = new THREE.MeshBasicMaterial({ color: cfg.palette.boost });
+  const archBeamGeo = new THREE.BoxGeometry(cfg.roadWidth + 5.5, 0.85, 0.9);
+  for (const cpIdx of track.checkpointIndices) {
+    const pt = track.spline[cpIdx];
+    const yaw = Math.atan2(pt.tx, pt.tz);
+    const cpArch = new THREE.Group();
+    cpArch.position.set(pt.x, 0, pt.z);
+    cpArch.rotation.y = yaw;
+    const cl = new THREE.Mesh(pillarGeo, pillarMat);
+    cl.position.set(-halfRoad - 2.2, 5.4, 0);
+    cl.scale.set(0.75, 0.92, 0.75);
+    const cr = cl.clone();
+    cr.position.x = halfRoad + 2.2;
+    const beam = new THREE.Mesh(archBeamGeo, archGlowMat);
+    beam.position.set(0, 10.2, 0);
+    cpArch.add(cl, cr, beam);
+    trackGroup.add(cpArch);
+  }
+  disposables.push(archGlowMat, archBeamGeo);
 
   // 7. Glowing Boost Pads on Road
   const boostMaterials: THREE.MeshBasicMaterial[] = [];
@@ -870,6 +899,12 @@ export function buildBuggyBlitzScene(
   if (!isSoftwareGl) {
     renderer.compile(scene, camera);
   }
+
+  disposables.push({
+    dispose: () => {
+      renderer.domElement.removeEventListener("webglcontextlost", onContextLost, false);
+    },
+  });
 
   return {
     scene,

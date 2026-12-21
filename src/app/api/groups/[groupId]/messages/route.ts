@@ -25,6 +25,7 @@ export async function POST(
         where: { id: params.groupId },
         select: {
           id: true,
+          name: true,
           onlyAdminsMessage: true,
           slowModeSeconds: true,
         },
@@ -114,6 +115,52 @@ export async function POST(
         data: { updatedAt: now },
       }),
     ]);
+
+    // Fire-and-forget group message notifications (collapse duplicate unread per group)
+    const senderLabel = message.sender.profile?.displayName || `@${message.sender.username}`;
+    const preview = content.slice(0, 90);
+    prisma.groupMember
+      .findMany({
+        where: { groupId: group.id, userId: { not: user.id } },
+        select: { userId: true },
+      })
+      .then(async (members) => {
+        if (members.length === 0) return;
+        const memberIds = members.map((m) => m.userId);
+        const existingUnread = await prisma.notification.findMany({
+          where: {
+            userId: { in: memberIds },
+            type: "GROUP_MESSAGE",
+            isRead: false,
+            link: `/groups`,
+            title: { contains: group.name },
+          },
+          select: { id: true, userId: true },
+        });
+        const existingSet = new Set(existingUnread.map((n) => n.userId));
+        if (existingUnread.length > 0) {
+          await prisma.notification.updateMany({
+            where: { id: { in: existingUnread.map((n) => n.id) } },
+            data: {
+              message: `${senderLabel}: ${preview}`,
+              createdAt: new Date(),
+            },
+          });
+        }
+        const toCreate = memberIds.filter((uid) => !existingSet.has(uid));
+        if (toCreate.length > 0) {
+          await prisma.notification.createMany({
+            data: toCreate.map((uid) => ({
+              userId: uid,
+              type: "GROUP_MESSAGE",
+              title: `${group.name}`,
+              message: `${senderLabel}: ${preview}`,
+              link: "/groups",
+            })),
+          });
+        }
+      })
+      .catch((err) => console.error("Group msg notification error:", err));
 
     return NextResponse.json(
       {

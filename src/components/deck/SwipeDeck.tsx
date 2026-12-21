@@ -46,49 +46,60 @@ export default function SwipeDeck({ initialCards, onVoteSuccess }: SwipeDeckProp
     setCards((prev) => prev.slice(1));
 
     if (action !== "SKIP") {
-      try {
-        const res = await fetch("/api/votes", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            targetUserId: cardToVote.id,
-            type: action,
-          }),
-        });
-        const data = await res.json().catch(() => null);
-        if (!res.ok) {
-          setCrushFeedback(data?.error || "Could not record your vote.");
-          setTimeout(() => setCrushFeedback(null), 3000);
-          setCards((prev) => [cardToVote, ...prev]);
-        } else {
-          if (action === "GREEN") {
-            setSessionVotes((prev) => ({ ...prev, green: prev.green + 1 }));
-            try {
-              confetti({
-                particleCount: 40,
-                spread: 55,
-                startVelocity: 26,
-                origin: { y: 0.65 },
-                colors: ["#34D399", "#2B44FF", "#F4F3EF"],
-                scalar: 0.8,
-              });
-            } catch {}
-          } else {
-            setSessionVotes((prev) => ({ ...prev, red: prev.red + 1 }));
-          }
-          if (onVoteSuccess) onVoteSuccess();
-        }
-      } catch (err) {
-        console.error("Vote action failed:", err);
-        setCards((prev) => [cardToVote, ...prev]);
-        setCrushFeedback("Network error. Vote was not saved.");
-        setTimeout(() => setCrushFeedback(null), 3000);
+      // Optimistic 0ms feedback for session counter + confetti
+      if (action === "GREEN") {
+        setSessionVotes((prev) => ({ ...prev, green: prev.green + 1 }));
+        try {
+          confetti({
+            particleCount: 40,
+            spread: 55,
+            startVelocity: 26,
+            origin: { y: 0.65 },
+            colors: ["#34D399", "#2B44FF", "#F4F3EF"],
+            scalar: 0.8,
+          });
+        } catch {}
+      } else {
+        setSessionVotes((prev) => ({ ...prev, red: prev.red + 1 }));
       }
+
+      fetch("/api/votes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetUserId: cardToVote.id,
+          type: action,
+        }),
+      })
+        .then(async (res) => {
+          const data = await res.json().catch(() => null);
+          if (!res.ok) {
+            setSessionVotes((prev) => ({
+              green: action === "GREEN" ? Math.max(0, prev.green - 1) : prev.green,
+              red: action === "RED" ? Math.max(0, prev.red - 1) : prev.red,
+            }));
+            setCards((prev) => [cardToVote, ...prev]);
+            setCrushFeedback(data?.error || "Could not record your vote.");
+            setTimeout(() => setCrushFeedback(null), 3000);
+          } else if (onVoteSuccess) {
+            onVoteSuccess();
+          }
+        })
+        .catch((err) => {
+          console.error("Vote action failed:", err);
+          setSessionVotes((prev) => ({
+            green: action === "GREEN" ? Math.max(0, prev.green - 1) : prev.green,
+            red: action === "RED" ? Math.max(0, prev.red - 1) : prev.red,
+          }));
+          setCards((prev) => [cardToVote, ...prev]);
+          setCrushFeedback("Network error. Vote was not saved.");
+          setTimeout(() => setCrushFeedback(null), 3000);
+        });
     }
 
     setTimeout(() => {
       setIsAnimating(false);
-    }, 280);
+    }, 80);
   };
 
   const handleCrush = async () => {

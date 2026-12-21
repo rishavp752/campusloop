@@ -5,10 +5,11 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { Plus, Trash2, ArrowLeft, Shield } from "lucide-react";
 import Link from "next/link";
+import { invalidateCache } from "@/lib/fast-cache";
 
 export default function CreatePage() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isLoading: isAuthLoading } = useAuth();
   const [content, setContent] = useState("");
   const [hasPoll, setHasPoll] = useState(false);
   const [pollQuestion, setPollQuestion] = useState("");
@@ -77,6 +78,7 @@ export default function CreatePage() {
       if (!res.ok) {
         setErrorMsg(data.error || "Failed to publish post.");
       } else {
+        invalidateCache("posts:");
         router.push("/anonymous");
       }
     } catch {
@@ -85,6 +87,14 @@ export default function CreatePage() {
       setIsSubmitting(false);
     }
   };
+
+  if (isAuthLoading) {
+    return (
+      <div className="max-w-[600px] mx-auto px-4 py-20 text-center text-sm text-muted">
+        Loading composer...
+      </div>
+    );
+  }
 
   if (!user) {
     return (
@@ -115,7 +125,7 @@ export default function CreatePage() {
         className="inline-flex items-center gap-2 text-xs text-muted hover:text-primary transition"
       >
         <ArrowLeft className="w-4 h-4" />
-        <span>Back to Campus Feed</span>
+        <span>Back to Hive Buzz</span>
       </Link>
 
       <div>
@@ -174,6 +184,8 @@ export default function CreatePage() {
               </label>
               <input
                 type="text"
+                maxLength={150}
+                aria-label="Poll question"
                 value={pollQuestion}
                 onChange={(e) => setPollQuestion(e.target.value)}
                 placeholder="e.g. Which lab has the best AC on hot days?"
@@ -189,6 +201,8 @@ export default function CreatePage() {
                 <div key={i} className="flex items-center gap-2">
                   <input
                     type="text"
+                    maxLength={80}
+                    aria-label={`Poll option ${i + 1}`}
                     value={opt}
                     onChange={(e) => handleOptionChange(i, e.target.value)}
                     placeholder={`Option ${i + 1}`}
@@ -197,6 +211,7 @@ export default function CreatePage() {
                   {pollOptions.length > 2 && (
                     <button
                       type="button"
+                      aria-label={`Remove option ${i + 1}`}
                       onClick={() => handleRemoveOption(i)}
                       className="p-2 text-muted hover:text-coral transition"
                     >
@@ -216,6 +231,32 @@ export default function CreatePage() {
                   <span>Add option</span>
                 </button>
               )}
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-muted block mb-1.5">
+                Poll Duration
+              </label>
+              <div className="flex items-center gap-2">
+                {[
+                  { days: 1, label: "1 Day" },
+                  { days: 3, label: "3 Days" },
+                  { days: 7, label: "7 Days" },
+                ].map((d) => (
+                  <button
+                    key={d.days}
+                    type="button"
+                    onClick={() => setDurationDays(d.days)}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                      durationDays === d.days
+                        ? "bg-primary text-on-primary border-primary"
+                        : "bg-input-bg text-muted border-input-border hover:text-text"
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}

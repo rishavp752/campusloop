@@ -184,6 +184,42 @@ export async function POST(
       return created;
     });
 
+    // Fire-and-forget notification so sending stays instant
+    const preview = content.trim().slice(0, 90);
+    const senderLabel = currentUser.profile?.displayName || `@${currentUser.username}`;
+    prisma.notification
+      .findFirst({
+        where: {
+          userId: peerId,
+          type: "DIRECT_MESSAGE",
+          isRead: false,
+          link: `/messages?tab=conversations&id=${conversation.id}`,
+        },
+        select: { id: true },
+      })
+      .then((existing) => {
+        if (existing) {
+          return prisma.notification.update({
+            where: { id: existing.id },
+            data: {
+              title: `New message from ${senderLabel}`,
+              message: preview,
+              createdAt: new Date(),
+            },
+          });
+        }
+        return prisma.notification.create({
+          data: {
+            userId: peerId,
+            type: "DIRECT_MESSAGE",
+            title: `New message from ${senderLabel}`,
+            message: preview,
+            link: `/messages?tab=conversations&id=${conversation.id}`,
+          },
+        });
+      })
+      .catch((err) => console.error("DM notification error:", err));
+
     return NextResponse.json({
       success: true,
       message: {

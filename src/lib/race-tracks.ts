@@ -1,4 +1,4 @@
-export type TrackId = "palm-bay" | "volcano-drift" | "neon-pier";
+export type TrackId = "palm-bay" | "volcano-drift" | "neon-pier" | "sunset-archipelago";
 export type BuggyId = "sunburst" | "cobalt" | "coral" | "emerald";
 export type PowerUpType = "NITRO" | "SHIELD" | "ZAP" | "BOMB" | "OIL";
 
@@ -22,9 +22,9 @@ export const BUGGIES: BuggyConfig[] = [
     primary: "#FF6B2B",
     secondary: "#FACC15",
     accent: "#FFF3D6",
-    topSpeed: 54,
-    accel: 34,
-    handling: 2.35,
+    topSpeed: 59,
+    accel: 39,
+    handling: 2.45,
   },
   {
     id: "cobalt",
@@ -33,9 +33,9 @@ export const BUGGIES: BuggyConfig[] = [
     primary: "#2541F5",
     secondary: "#38BDF8",
     accent: "#E0F2FE",
-    topSpeed: 57,
-    accel: 32,
-    handling: 2.18,
+    topSpeed: 62.5,
+    accel: 37,
+    handling: 2.28,
   },
   {
     id: "coral",
@@ -44,9 +44,9 @@ export const BUGGIES: BuggyConfig[] = [
     primary: "#F43F5E",
     secondary: "#FB923C",
     accent: "#FFE4E6",
-    topSpeed: 52.5,
-    accel: 36,
-    handling: 2.55,
+    topSpeed: 57.5,
+    accel: 41.5,
+    handling: 2.68,
   },
   {
     id: "emerald",
@@ -55,9 +55,9 @@ export const BUGGIES: BuggyConfig[] = [
     primary: "#10B981",
     secondary: "#A3E635",
     accent: "#DCFCE7",
-    topSpeed: 53.5,
-    accel: 38.5,
-    handling: 2.38,
+    topSpeed: 58.5,
+    accel: 44,
+    handling: 2.48,
   },
 ];
 
@@ -108,16 +108,16 @@ export interface TrackConfig {
   crateFractions: number[]; // 0..1 positions for item crate gates
 }
 
-// Large, sweeping, non-intersecting 3D circuits built for behind-the-car chase racing
+// Large, expanded sweeping 3D Grand Prix circuits (~2,550–2,850m per lap!)
 export const TRACK_CONFIGS: TrackConfig[] = [
   {
     id: "palm-bay",
     name: "Palm Bay Circuit",
-    subtitle: "Wide tropical lagoon bends & sunlit beach straights",
+    subtitle: "Grand tropical lagoon bends & wide beach super-straights",
     difficulty: "Breezy",
-    roadWidth: 25,
-    boundsHalfX: 460,
-    boundsHalfZ: 360,
+    roadWidth: 28,
+    boundsHalfX: 640,
+    boundsHalfZ: 510,
     palette: {
       sky: "#62C2F9",
       fog: "#9EE0FF",
@@ -133,34 +133,33 @@ export const TRACK_CONFIGS: TrackConfig[] = [
       hemiSky: "#BAE6FD",
       hemiGround: "#E7C582",
     },
-    // Smooth clockwise sweeping grand-prix coastal circuit (~1,850m per lap)
     controlPoints: [
-      { x: -120, z: -210 },
-      { x: 45, z: -225 },
-      { x: 205, z: -210 },
-      { x: 315, z: -140 },
-      { x: 335, z: -20 },
-      { x: 270, z: 105 },
-      { x: 185, z: 185 },
-      { x: 65, z: 135 },
-      { x: -35, z: 95 },
-      { x: -145, z: 185 },
-      { x: -275, z: 165 },
-      { x: -340, z: 45 },
-      { x: -315, z: -95 },
-      { x: -245, z: -185 },
+      { x: -170, z: -295 },
+      { x: 65, z: -320 },
+      { x: 290, z: -295 },
+      { x: 445, z: -195 },
+      { x: 475, z: -25 },
+      { x: 385, z: 145 },
+      { x: 260, z: 265 },
+      { x: 95, z: 195 },
+      { x: -50, z: 135 },
+      { x: -205, z: 265 },
+      { x: -390, z: 230 },
+      { x: -480, z: 65 },
+      { x: -445, z: -135 },
+      { x: -345, z: -260 },
     ],
-    boostFractions: [0.09, 0.27, 0.48, 0.68, 0.86],
-    crateFractions: [0.16, 0.36, 0.56, 0.76, 0.92],
+    boostFractions: [0.06, 0.19, 0.32, 0.45, 0.58, 0.71, 0.83, 0.93],
+    crateFractions: [0.12, 0.25, 0.39, 0.52, 0.65, 0.77, 0.89],
   },
   {
     id: "volcano-drift",
     name: "Volcano Driftway",
-    subtitle: "Grand obsidian switchbacks & ember canyon straightaways",
+    subtitle: "Massive obsidian switchbacks & ember canyon nitro straights",
     difficulty: "Technical",
-    roadWidth: 23,
-    boundsHalfX: 480,
-    boundsHalfZ: 380,
+    roadWidth: 26,
+    boundsHalfX: 670,
+    boundsHalfZ: 540,
     palette: {
       sky: "#3B1E1A",
       fog: "#6E2D1E",
@@ -176,34 +175,33 @@ export const TRACK_CONFIGS: TrackConfig[] = [
       hemiSky: "#FDBA74",
       hemiGround: "#292524",
     },
-    // Sweeping canyon switchbacks with generous drift radii (~2,050m per lap)
     controlPoints: [
-      { x: -135, z: -225 },
-      { x: 35, z: -240 },
-      { x: 195, z: -195 },
-      { x: 315, z: -225 },
-      { x: 375, z: -115 },
-      { x: 315, z: 30 },
-      { x: 255, z: 175 },
-      { x: 120, z: 225 },
-      { x: 5, z: 140 },
-      { x: -85, z: 65 },
-      { x: -195, z: 185 },
-      { x: -335, z: 155 },
-      { x: -375, z: 10 },
-      { x: -310, z: -135 },
+      { x: -190, z: -315 },
+      { x: 50, z: -340 },
+      { x: 275, z: -275 },
+      { x: 445, z: -315 },
+      { x: 530, z: -160 },
+      { x: 445, z: 45 },
+      { x: 360, z: 245 },
+      { x: 170, z: 315 },
+      { x: 10, z: 195 },
+      { x: -120, z: 95 },
+      { x: -275, z: 260 },
+      { x: -475, z: 215 },
+      { x: -530, z: 15 },
+      { x: -435, z: -190 },
     ],
-    boostFractions: [0.08, 0.25, 0.44, 0.64, 0.81, 0.93],
-    crateFractions: [0.15, 0.34, 0.54, 0.72, 0.89],
+    boostFractions: [0.06, 0.18, 0.3, 0.43, 0.56, 0.68, 0.8, 0.91],
+    crateFractions: [0.11, 0.24, 0.37, 0.5, 0.62, 0.74, 0.87],
   },
   {
     id: "neon-pier",
     name: "Midnight Neon Pier",
-    subtitle: "Twilight harbor super-straights & wide cobalt sweepers",
+    subtitle: "Wide twilight harbor expressway & fast cobalt sweepers",
     difficulty: "High-Speed",
-    roadWidth: 26,
-    boundsHalfX: 500,
-    boundsHalfZ: 360,
+    roadWidth: 30,
+    boundsHalfX: 690,
+    boundsHalfZ: 510,
     palette: {
       sky: "#0F172A",
       fog: "#1E293B",
@@ -219,23 +217,64 @@ export const TRACK_CONFIGS: TrackConfig[] = [
       hemiSky: "#60A5FA",
       hemiGround: "#0F172A",
     },
-    // Long high-speed oval-chicane harbor track (~2,000m per lap)
     controlPoints: [
-      { x: -155, z: -215 },
-      { x: 55, z: -220 },
-      { x: 255, z: -210 },
-      { x: 385, z: -130 },
-      { x: 400, z: 25 },
-      { x: 315, z: 165 },
-      { x: 145, z: 215 },
-      { x: -35, z: 205 },
-      { x: -205, z: 210 },
-      { x: -355, z: 145 },
-      { x: -395, z: -10 },
-      { x: -335, z: -150 },
+      { x: -215, z: -300 },
+      { x: 75, z: -310 },
+      { x: 355, z: -295 },
+      { x: 540, z: -180 },
+      { x: 560, z: 35 },
+      { x: 440, z: 230 },
+      { x: 205, z: 300 },
+      { x: -50, z: 285 },
+      { x: -285, z: 295 },
+      { x: -495, z: 205 },
+      { x: -555, z: -15 },
+      { x: -470, z: -210 },
     ],
-    boostFractions: [0.06, 0.21, 0.37, 0.55, 0.72, 0.87],
-    crateFractions: [0.13, 0.3, 0.46, 0.64, 0.8, 0.94],
+    boostFractions: [0.05, 0.16, 0.27, 0.39, 0.51, 0.63, 0.75, 0.86, 0.94],
+    crateFractions: [0.1, 0.22, 0.34, 0.46, 0.58, 0.7, 0.82, 0.91],
+  },
+  {
+    id: "sunset-archipelago",
+    name: "Sunset Archipelago",
+    subtitle: "Golden coral causeways, twin S-curves & turbo island loops",
+    difficulty: "High-Speed",
+    roadWidth: 28,
+    boundsHalfX: 680,
+    boundsHalfZ: 540,
+    palette: {
+      sky: "#FB7185",
+      fog: "#FDBA74",
+      water: "#0369A1",
+      shore: "#FDE68A",
+      terrain: "#D97706",
+      road: "#27272A",
+      roadLine: "#FEF08A",
+      curbA: "#0EA5E9",
+      curbB: "#FEF9C3",
+      boost: "#F472B6",
+      keyLight: "#FED7AA",
+      hemiSky: "#FBCFE8",
+      hemiGround: "#78350F",
+    },
+    controlPoints: [
+      { x: -210, z: -310 },
+      { x: 20, z: -340 },
+      { x: 260, z: -270 },
+      { x: 465, z: -255 },
+      { x: 545, z: -85 },
+      { x: 405, z: 65 },
+      { x: 495, z: 225 },
+      { x: 315, z: 325 },
+      { x: 85, z: 245 },
+      { x: -95, z: 325 },
+      { x: -335, z: 285 },
+      { x: -505, z: 140 },
+      { x: -425, z: -45 },
+      { x: -485, z: -215 },
+    ],
+    boostFractions: [0.05, 0.17, 0.29, 0.42, 0.54, 0.67, 0.79, 0.91],
+    crateFractions: [0.11, 0.24, 0.36, 0.49, 0.61, 0.73, 0.85],
   },
 ];
 
@@ -257,6 +296,7 @@ export interface BuiltTrackData {
   totalLength: number;
   boostIndices: number[];
   crateIndices: number[];
+  checkpointIndices: number[];
   props: TrackProp[];
 }
 
@@ -264,7 +304,7 @@ export function buildTrackData(config: TrackConfig): BuiltTrackData {
   const pts = config.controlPoints;
   const n = pts.length;
   const raw: Array<{ x: number; z: number }> = [];
-  const samplesPerSegment = 36;
+  const samplesPerSegment = 40;
 
   for (let i = 0; i < n; i++) {
     const p0 = pts[(i - 1 + n) % n];
@@ -294,7 +334,6 @@ export function buildTrackData(config: TrackConfig): BuiltTrackData {
     const len = Math.hypot(dx, dz) || 1;
     const tx = dx / len;
     const tz = dz / len;
-    // Right-hand normal when looking along +tangent in XZ plane: ( -tz, tx )
     return {
       x: curr.x,
       z: curr.z,
@@ -311,6 +350,7 @@ export function buildTrackData(config: TrackConfig): BuiltTrackData {
 
   const boostIndices = config.boostFractions.map((f) => Math.floor(f * total) % total);
   const crateIndices = config.crateFractions.map((f) => Math.floor(f * total) % total);
+  const checkpointIndices = [0.25, 0.5, 0.75].map((f) => Math.floor(f * total) % total);
 
   // Deterministic scenery placed safely outside road shoulders
   const props: TrackProp[] = [];
@@ -319,6 +359,8 @@ export function buildTrackData(config: TrackConfig): BuiltTrackData {
       ? ["palm", "palm", "umbrella", "rock"]
       : config.id === "volcano-drift"
       ? ["rock", "lava", "rock", "rock"]
+      : config.id === "sunset-archipelago"
+      ? ["palm", "lamp", "umbrella", "rock"]
       : ["lamp", "palm", "lamp", "rock"];
 
   const umbrellaColors = ["#F43F5E", "#2541F5", "#FACC15", "#10B981"];
@@ -329,16 +371,14 @@ export function buildTrackData(config: TrackConfig): BuiltTrackData {
     return seed / 4294967296;
   };
 
-  // Ring-based placement along track edges for rich coastal/canyon framing with zero overlap
-  const roadClearance = config.roadWidth * 0.5 + 12;
+  const roadClearance = config.roadWidth * 0.5 + 13;
   for (let i = 0; i < total; i += 6) {
     const pt = spline[i];
     for (const side of [-1, 1]) {
-      const distOut = roadClearance + 4 + nextRand() * 24;
+      const distOut = roadClearance + 4 + nextRand() * 28;
       const px = pt.x + pt.nx * side * distOut;
       const pz = pt.z + pt.nz * side * distOut;
 
-      // Ensure prop isn't encroaching on another part of the track loop
       let tooClose = false;
       for (let j = 0; j < total; j += 5) {
         const dx = px - spline[j].x;
@@ -351,8 +391,7 @@ export function buildTrackData(config: TrackConfig): BuiltTrackData {
       if (tooClose) continue;
 
       let kind = kinds[(i + (side > 0 ? 1 : 0)) % kinds.length];
-      // For neon-pier, lamps stay neat & close to the curb
-      if (config.id === "neon-pier" && i % 12 === 0) {
+      if ((config.id === "neon-pier" || config.id === "sunset-archipelago") && i % 12 === 0) {
         kind = "lamp";
       }
 
@@ -360,7 +399,7 @@ export function buildTrackData(config: TrackConfig): BuiltTrackData {
         x: px,
         z: pz,
         kind,
-        scale: 0.85 + nextRand() * 0.4,
+        scale: 0.85 + nextRand() * 0.45,
         yaw: nextRand() * Math.PI * 2,
         color: umbrellaColors[(i + (side > 0 ? 2 : 0)) % umbrellaColors.length],
       });
@@ -373,6 +412,7 @@ export function buildTrackData(config: TrackConfig): BuiltTrackData {
     totalLength,
     boostIndices,
     crateIndices,
+    checkpointIndices,
     props,
   };
 }
@@ -388,7 +428,7 @@ export function findNearestSplineIndex(
   let bestDistSq = Infinity;
 
   if (hintIndex !== undefined) {
-    for (let offset = -30; offset <= 30; offset++) {
+    for (let offset = -35; offset <= 35; offset++) {
       const idx = (hintIndex + offset + n) % n;
       const dx = x - spline[idx].x;
       const dz = z - spline[idx].z;
@@ -398,7 +438,7 @@ export function findNearestSplineIndex(
         bestIdx = idx;
       }
     }
-    if (bestDistSq < 48 * 48) {
+    if (bestDistSq < 56 * 56) {
       return { index: bestIdx, distSq: bestDistSq };
     }
   }

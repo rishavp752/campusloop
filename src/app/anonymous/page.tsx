@@ -70,6 +70,15 @@ export default function AnonymousFeedPage() {
     return () => controller.abort();
   }, [tab]);
 
+  useEffect(() => {
+    const onPostsUpdated = () => {
+      invalidateCache("posts:");
+      fetchPosts(true);
+    };
+    window.addEventListener("hive:posts-updated", onPostsUpdated);
+    return () => window.removeEventListener("hive:posts-updated", onPostsUpdated);
+  }, [tab]);
+
   const handleInlineSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inlineContent.trim() || isSubmitting) return;
@@ -110,29 +119,25 @@ export default function AnonymousFeedPage() {
   });
 
   return (
-    <div className="max-w-2xl mx-auto px-6 py-10 md:py-14 flex flex-col gap-7">
-      {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-      >
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8 md:py-12 flex flex-col gap-6 md:gap-7">
+      {/* Header — 0ms instant mount */}
+      <div>
         <p className="text-xs font-medium text-primary mb-2">
           Campus Conversations
         </p>
         <h1 className="font-display font-bold text-3xl md:text-5xl tracking-tight text-text">
-          Campus Buzz
+          Hive Buzz
         </h1>
         <p className="text-sm text-muted mt-2 leading-relaxed">
           Candid discussions, student polls, and honest campus updates. Identities stay hidden—vulgar words are automatically masked as *******.
         </p>
-      </motion.div>
+      </div>
 
       {/* Inline Composer */}
       {user ? (
-        <div className="hairline rounded-xl p-4 bg-surface-elevated space-y-3">
+        <div className="hairline rounded-2xl p-4 bg-surface-elevated space-y-3">
           <form onSubmit={handleInlineSubmit}>
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-soft w-fit mb-3">
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-soft w-fit max-w-full overflow-x-auto no-scrollbar mb-3">
               {(["confession", "hot take", "question", "crush"] as const).map((t) => (
                 <button
                   key={t}
@@ -198,7 +203,7 @@ export default function AnonymousFeedPage() {
         </div>
       ) : (
         <div className="hairline rounded-xl p-4 bg-surface-elevated flex items-center justify-between gap-4 text-xs">
-          <span className="text-muted">Sign in with your CampusLoop student profile to publish or vote.</span>
+          <span className="text-muted">Sign in with your Hive student profile to publish or vote.</span>
           <Link
             href="/login"
             className="px-4 py-2 rounded-lg bg-primary text-on-primary font-medium hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0"
@@ -235,7 +240,7 @@ export default function AnonymousFeedPage() {
       </div>
 
       {/* Segmented Category Filter */}
-      <div className="flex items-center gap-1 p-1 bg-soft rounded-lg w-fit overflow-x-auto max-w-full">
+      <div className="flex items-center gap-1 p-1 bg-soft rounded-lg w-fit overflow-x-auto max-w-full no-scrollbar">
         {[
           { id: "all", label: "All Buzz" },
           { id: "confession", label: "Confessions" },
