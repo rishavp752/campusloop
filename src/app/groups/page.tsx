@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { formatRelativeTime } from "@/lib/utils";
 import Avatar from "@/components/ui/Avatar";
+import { getCached, setCached } from "@/lib/fast-cache";
 import {
   Users,
   Plus,
@@ -253,12 +254,22 @@ function GroupsContent() {
   }, []);
 
   const fetchGroupsList = useCallback(async () => {
+    const cacheKey = "groups:list";
+    const cached = getCached<{ groups: any[]; invitations: any[] }>(cacheKey, true);
+    if (cached) {
+      setGroups(cached.data.groups);
+      setInvitations(cached.data.invitations);
+      setIsLoadingList(false);
+    }
     try {
       const res = await fetch("/api/groups", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
-        setGroups(data.groups || []);
-        setInvitations(data.invitations || []);
+        const nextGroups = data.groups || [];
+        const nextInvites = data.invitations || [];
+        setGroups(nextGroups);
+        setInvitations(nextInvites);
+        setCached(cacheKey, { groups: nextGroups, invitations: nextInvites }, 30_000);
       }
     } catch {
       // ignore transient network errors during poll
@@ -270,12 +281,23 @@ function GroupsContent() {
   const fetchGroupDetail = useCallback(
     async (groupId: string, isPoll = false) => {
       if (isPoll && typeof document !== "undefined" && document.hidden) return;
-      if (!isPoll) setIsLoadingDetail(true);
+      const cacheKey = `groups:detail:${groupId}`;
+      const cached = !isPoll ? getCached<any>(cacheKey, true) : null;
+      if (cached) {
+        setDetail(cached.data);
+        setEditName(cached.data.group.name);
+        setEditDesc(cached.data.group.description || "");
+        setEditColor(cached.data.group.accentColor || ACCENT_COLORS[0].hex);
+        setIsLoadingDetail(false);
+      } else if (!isPoll) {
+        setIsLoadingDetail(true);
+      }
       try {
         const res = await fetch(`/api/groups/${groupId}`, { cache: "no-store" });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
           setDetail(data);
+          setCached(cacheKey, data, 20_000);
           if (!isPoll) {
             setEditName(data.group.name);
             setEditDesc(data.group.description || "");
@@ -297,11 +319,11 @@ function GroupsContent() {
           setShowInfo(false);
           if (!isPoll) setErrorMsg(data.error || "You no longer have access to this group.");
           fetchGroupsList();
-        } else if (!isPoll) {
+        } else if (!isPoll && !cached) {
           setErrorMsg(data.error || "Failed to load group.");
         }
       } catch {
-        if (!isPoll) setErrorMsg("Network error loading group.");
+        if (!isPoll && !cached) setErrorMsg("Network error loading group.");
       } finally {
         if (!isPoll) setIsLoadingDetail(false);
       }
@@ -325,7 +347,7 @@ function GroupsContent() {
     const timer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       fetchGroupsList();
-    }, 6000);
+    }, 10000);
     return () => clearInterval(timer);
   }, [user, fetchGroupsList]);
 
@@ -343,7 +365,10 @@ function GroupsContent() {
       return;
     }
     fetchGroupDetail(activeGroupId, false);
-    const timer = setInterval(() => fetchGroupDetail(activeGroupId, true), 5000);
+    const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      fetchGroupDetail(activeGroupId, true);
+    }, 8000);
     return () => clearInterval(timer);
   }, [activeGroupId, user, fetchGroupDetail]);
 
@@ -742,7 +767,7 @@ function GroupsContent() {
 
         <div className="flex items-center gap-3 flex-wrap">
           <Link
-            prefetch={false}
+            prefetch={process.env.NODE_ENV === "production"}
             href="/messages"
             className="px-3.5 py-2 rounded-xl hairline text-xs font-medium text-muted hover:text-text hover:bg-soft transition-colors"
           >

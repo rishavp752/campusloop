@@ -93,12 +93,15 @@ export async function GET(req: Request) {
         rank: index + 1,
       }));
 
-    return NextResponse.json({
-      leaderboard: rankedStudents,
-      timeframe,
-      minVotesRequired: MIN_VOTES_REQUIRED,
-      totalRanked: rankedStudents.length,
-    });
+    return NextResponse.json(
+      {
+        leaderboard: rankedStudents,
+        timeframe,
+        minVotesRequired: MIN_VOTES_REQUIRED,
+        totalRanked: rankedStudents.length,
+      },
+      { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } }
+    );
   } catch (error) {
     console.error("Leaderboard API error:", error);
     return NextResponse.json({ error: "Failed to generate leaderboard." }, { status: 500 });

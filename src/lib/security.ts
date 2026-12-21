@@ -57,13 +57,30 @@ export function sanitizeSocialLinks(raw: unknown): Record<string, string> {
 }
 
 /**
- * Validate that an avatar URL is either a safe local uploaded avatar path or an HTTP(S) URL.
+ * Validate that an avatar URL is a safe raster data URL, a legacy local upload path, or an HTTP(S) URL.
+ * Strictly blocks SVG, HTML, and non-raster protocols.
  */
 export function sanitizeAvatarUrl(raw: unknown): string | null {
   if (raw === null || raw === undefined || raw === "") return null;
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 500) return null;
+  if (!trimmed) return null;
+
+  // Allow safe raster base64 data URLs stored directly in database (max ~500KB binary => ~700k chars)
+  if (trimmed.startsWith("data:image/")) {
+    if (trimmed.length > 700_000) return null;
+    const match = trimmed.match(/^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) return null;
+    try {
+      const buf = Buffer.from(match[2].slice(0, 64), "base64");
+      if (!detectImageExtensionFromBytes(buf)) return null;
+    } catch {
+      return null;
+    }
+    return trimmed;
+  }
+
+  if (trimmed.length > 500) return null;
   if (trimmed.startsWith("/uploads/avatars/")) {
     const filename = trimmed.slice("/uploads/avatars/".length);
     if (/^[a-zA-Z0-9._-]+$/.test(filename) && !filename.includes("..")) {

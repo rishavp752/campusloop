@@ -82,7 +82,10 @@ export async function GET(req: Request) {
         return haystack.includes(query);
       });
 
-    return NextResponse.json({ students });
+    return NextResponse.json(
+      { students },
+      { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } }
+    );
   } catch (error) {
     console.error("Discover API error:", error);
     return NextResponse.json({ error: "Failed to discover students." }, { status: 500 });

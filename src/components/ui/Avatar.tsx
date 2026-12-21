@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 
 interface AvatarProps {
   name?: string | null;
@@ -29,6 +29,10 @@ export default function Avatar({
   isAnonymous = false,
 }: AvatarProps) {
   const [imageError, setImageError] = useState(false);
+
+  useEffect(() => {
+    setImageError(false);
+  }, [src]);
 
   if (isAnonymous) {
     return (

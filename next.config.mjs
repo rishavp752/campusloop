@@ -22,7 +22,7 @@ const nextConfig = {
         ],
       },
       {
-        source: "/api/(.*)",
+        source: "/api/((?!discover|leaderboard).*)",
         headers: [
           { key: "Cache-Control", value: "no-store, max-age=0" },
         ],

@@ -41,7 +41,9 @@ export async function GET(req: Request) {
             reactions: true,
           },
         },
-        reactions: true,
+        reactions: {
+          select: { emojiType: true },
+        },
       },
     });
 

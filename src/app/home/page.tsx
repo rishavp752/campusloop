@@ -19,31 +19,64 @@ export default async function AuthenticatedHomePage() {
     redirect("/login");
   }
 
-  // Get current user's profile stats
-  const [userGreenVotes, userRedVotes, userSecretLovers] = await Promise.all([
-    prisma.vote.count({ where: { targetUserId: currentUser.id, type: "GREEN" } }),
-    prisma.vote.count({ where: { targetUserId: currentUser.id, type: "RED" } }),
-    prisma.secretLover.count({ where: { recipientId: currentUser.id } }),
-  ]);
-  const userRating = calculateRating(userGreenVotes, userRedVotes);
+  // Fetch all home feed data in a single parallel batch (eliminates serial DB waterfalls)
+  const [userGreenVotes, userRedVotes, userSecretLovers, peerUsers, posts, userVotes, userReactions] =
+    await Promise.all([
+      prisma.vote.count({ where: { targetUserId: currentUser.id, type: "GREEN" } }),
+      prisma.vote.count({ where: { targetUserId: currentUser.id, type: "RED" } }),
+      prisma.secretLover.count({ where: { recipientId: currentUser.id } }),
+      prisma.user.findMany({
+        where: {
+          status: "ACTIVE",
+          role: "STUDENT",
+          id: { not: currentUser.id },
+          profile: { isPublic: true },
+        },
+        take: 4,
+        include: {
+          profile: true,
+          votesReceived: {
+            select: { type: true },
+          },
+          _count: { select: { secretLoversReceived: true } },
+        },
+      }),
+      prisma.post.findMany({
+        where: { isHidden: false },
+        take: 10,
+        orderBy: { createdAt: "desc" },
+        include: {
+          poll: {
+            include: {
+              options: {
+                include: {
+                  _count: { select: { votes: true } },
+                },
+              },
+            },
+          },
+          reactions: {
+            select: { emojiType: true },
+          },
+          _count: {
+            select: {
+              comments: { where: { isHidden: false } },
+              reactions: true,
+            },
+          },
+        },
+      }),
+      prisma.pollVote.findMany({
+        where: { userId: currentUser.id },
+        select: { pollId: true, pollOptionId: true },
+      }),
+      prisma.postReaction.findMany({
+        where: { userId: currentUser.id },
+        select: { postId: true, emojiType: true },
+      }),
+    ]);
 
-  // Suggested peers (excluding self)
-  const peerUsers = await prisma.user.findMany({
-    where: {
-      status: "ACTIVE",
-      role: "STUDENT",
-      id: { not: currentUser.id },
-      profile: { isPublic: true },
-    },
-    take: 4,
-    include: {
-      profile: true,
-      votesReceived: {
-        select: { type: true },
-      },
-      _count: { select: { secretLoversReceived: true } },
-    },
-  });
+  const userRating = calculateRating(userGreenVotes, userRedVotes);
 
   const suggestedStudents = peerUsers.map((u) => {
     let green = 0;
@@ -122,37 +155,6 @@ export default async function AuthenticatedHomePage() {
       rank: idx + 1,
     };
   });
-
-  // Recent posts
-  const posts = await prisma.post.findMany({
-    where: { isHidden: false },
-    take: 10,
-    orderBy: { createdAt: "desc" },
-    include: {
-      poll: {
-        include: {
-          options: {
-            include: {
-              _count: { select: { votes: true } },
-            },
-          },
-        },
-      },
-      reactions: true,
-      _count: {
-        select: {
-          comments: { where: { isHidden: false } },
-          reactions: true,
-        },
-      },
-    },
-  });
-
-  // User's own reactions and poll votes
-  const [userVotes, userReactions] = await Promise.all([
-    prisma.pollVote.findMany({ where: { userId: currentUser.id } }),
-    prisma.postReaction.findMany({ where: { userId: currentUser.id } }),
-  ]);
 
   const userPollVotesMap: Record<string, string> = {};
   const userReactionsMap: Record<string, string[]> = {};
@@ -296,7 +298,7 @@ export default async function AuthenticatedHomePage() {
 
           {/* Buggy Blitz Arcade Launch Card */}
           <Link
-            prefetch={false}
+            prefetch={process.env.NODE_ENV === "production"}
             href="/race"
             className="mt-4 group rounded-2xl border border-border bg-surface-elevated p-4 hover:border-primary transition-all block"
           >
@@ -360,7 +362,7 @@ export default async function AuthenticatedHomePage() {
 
             {/* Link to Leaderboard */}
             <Link
-              prefetch={false}
+              prefetch={process.env.NODE_ENV === "production"}
               href="/leaderboard"
               className="text-primary hover:underline text-xs font-medium block mt-7 transition-colors"
             >
@@ -419,7 +421,7 @@ export default async function AuthenticatedHomePage() {
 
         {/* Mobile Buggy Blitz Quick Launch */}
         <Link
-          prefetch={false}
+          prefetch={process.env.NODE_ENV === "production"}
           href="/race"
           className="mb-6 rounded-2xl border border-border bg-surface-elevated p-4 flex items-center justify-between gap-3 hover:border-primary transition-colors"
         >

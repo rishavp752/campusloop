@@ -6,6 +6,7 @@ import { siteConfig } from "@/config/site";
 import Avatar from "@/components/ui/Avatar";
 import { ArrowUpRight } from "lucide-react";
 import { motion } from "framer-motion";
+import { getCached, setCached } from "@/lib/fast-cache";
 
 const TIMEFRAMES = [
   { id: "overall", label: "Overall" },
@@ -24,30 +25,44 @@ export default function LeaderboardPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const run = async () => {
+    const params = new URLSearchParams();
+    params.set("timeframe", timeframe === "dept" ? "overall" : timeframe);
+    if (selectedCollege) {
+      params.set("college", selectedCollege);
+    }
+    if (timeframe === "dept" && selectedDept) {
+      params.set("department", selectedDept);
+    }
+    const cacheKey = `leaderboard:${params.toString()}`;
+    const cached = getCached<any[]>(cacheKey, true);
+
+    if (cached) {
+      setLeaderboard(cached.data);
+      setIsLoading(false);
+    } else {
       setIsLoading(true);
+    }
+
+    if (cached?.isFresh) {
+      return () => controller.abort();
+    }
+
+    const run = async () => {
       setErrorMsg(null);
       try {
-        const params = new URLSearchParams();
-        params.set("timeframe", timeframe === "dept" ? "overall" : timeframe);
-        if (selectedCollege) {
-          params.set("college", selectedCollege);
-        }
-        if (timeframe === "dept" && selectedDept) {
-          params.set("department", selectedDept);
-        }
-
         const res = await fetch(`/api/leaderboard?${params.toString()}`, {
           signal: controller.signal,
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
-          setLeaderboard(data.leaderboard || []);
-        } else {
+          const list = data.leaderboard || [];
+          setLeaderboard(list);
+          setCached(cacheKey, list, 30_000);
+        } else if (!cached) {
           setErrorMsg(data.error || "Could not load leaderboard.");
         }
       } catch (e: any) {
-        if (e?.name !== "AbortError") {
+        if (e?.name !== "AbortError" && !cached) {
           console.error("Leaderboard fetch error:", e);
           setErrorMsg("Network error loading leaderboard.");
         }

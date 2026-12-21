@@ -7,6 +7,7 @@ import CreatePostModal from "@/components/posts/CreatePostModal";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { BarChart2, AlertCircle } from "lucide-react";
+import { getCached, setCached, invalidateCache } from "@/lib/fast-cache";
 
 const TABS = [
   { id: "latest", label: "Latest" },
@@ -32,26 +33,41 @@ export default function AnonymousFeedPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
-  const fetchPosts = async () => {
-    setIsLoading(true);
+  const fetchPosts = async (forceRefresh = false, signal?: AbortSignal) => {
+    const cacheKey = `posts:${tab}`;
+    const cached = !forceRefresh ? getCached<PostItem[]>(cacheKey, true) : null;
+    if (cached) {
+      setPosts(cached.data);
+      setIsLoading(false);
+      if (cached.isFresh) return;
+    } else if (!forceRefresh) {
+      setIsLoading(true);
+    }
+
     try {
-      const res = await fetch(`/api/posts?tab=${tab}`);
+      const res = await fetch(`/api/posts?tab=${tab}`, { signal });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setPosts(data.posts || []);
-      } else {
+        const list = data.posts || [];
+        setPosts(list);
+        setCached(cacheKey, list, 20_000);
+      } else if (!cached) {
         setErrorMsg(data.error || "Could not load campus buzz posts.");
       }
-    } catch (e) {
-      console.error("Posts fetch error:", e);
-      setErrorMsg("Network error loading posts. Please try again.");
+    } catch (e: any) {
+      if (e?.name !== "AbortError" && !cached) {
+        console.error("Posts fetch error:", e);
+        setErrorMsg("Network error loading posts. Please try again.");
+      }
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchPosts();
+    const controller = new AbortController();
+    fetchPosts(false, controller.signal);
+    return () => controller.abort();
   }, [tab]);
 
   const handleInlineSubmit = async (e: React.FormEvent) => {
@@ -74,7 +90,8 @@ export default function AnonymousFeedPage() {
           setNoticeMsg("Post published! Inappropriate words were replaced with *******.");
           setTimeout(() => setNoticeMsg(null), 5000);
         }
-        fetchPosts();
+        invalidateCache("posts:");
+        fetchPosts(true);
       } else {
         setErrorMsg(data.error || "Failed to publish post.");
       }
@@ -288,7 +305,8 @@ export default function AnonymousFeedPage() {
         onClose={() => setIsCreateOpen(false)}
         onSuccess={() => {
           setIsCreateOpen(false);
-          fetchPosts();
+          invalidateCache("posts:");
+          fetchPosts(true);
         }}
       />
     </div>

@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { siteConfig } from "@/config/site";
 import { Search } from "lucide-react";
 import ProfileCard from "@/components/profile/ProfileCard";
 import { motion } from "framer-motion";
+import { getCached, setCached } from "@/lib/fast-cache";
 
 export default function ExplorePage() {
   const [students, setStudents] = useState<any[]>([]);
@@ -15,36 +16,54 @@ export default function ExplorePage() {
   const [selectedYear, setSelectedYear] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const lastQueryRef = useRef("");
+
   useEffect(() => {
     const controller = new AbortController();
-    const timer = setTimeout(async () => {
+    const params = new URLSearchParams();
+    if (searchQuery) params.set("q", searchQuery);
+    if (selectedCollege) params.set("college", selectedCollege);
+    if (selectedDept) params.set("department", selectedDept);
+    if (selectedYear) params.set("year", selectedYear);
+    const cacheKey = `discover:${params.toString()}`;
+
+    const cached = getCached<any[]>(cacheKey, true);
+    if (cached) {
+      setStudents(cached.data);
+      setIsLoading(false);
+    } else {
       setIsLoading(true);
+    }
+
+    const queryChanged = lastQueryRef.current !== searchQuery;
+    lastQueryRef.current = searchQuery;
+    const delayMs = queryChanged && searchQuery.length > 0 ? 180 : 0;
+
+    const timer = setTimeout(async () => {
+      if (cached?.isFresh) return;
       setErrorMsg(null);
       try {
-        const params = new URLSearchParams();
-        if (searchQuery) params.set("q", searchQuery);
-        if (selectedCollege) params.set("college", selectedCollege);
-        if (selectedDept) params.set("department", selectedDept);
-        if (selectedYear) params.set("year", selectedYear);
-
         const res = await fetch(`/api/discover?${params.toString()}`, {
           signal: controller.signal,
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
-          setStudents(data.students || []);
-        } else {
+          const list = data.students || [];
+          setStudents(list);
+          setCached(cacheKey, list, 30_000);
+        } else if (!cached) {
           setErrorMsg(data.error || "Could not load student directory.");
         }
       } catch (e: any) {
-        if (e?.name !== "AbortError") {
+        if (e?.name !== "AbortError" && !cached) {
           console.error("Explore fetch error:", e);
           setErrorMsg("Network error loading students. Please try again.");
         }
       } finally {
         if (!controller.signal.aborted) setIsLoading(false);
       }
-    }, 250);
+    }, delayMs);
+
     return () => {
       clearTimeout(timer);
       controller.abort();
@@ -163,16 +182,10 @@ export default function ExplorePage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {students.map((student, idx) => (
-            <motion.div
-              key={student.id}
-              initial={{ opacity: 0, y: 16 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.15 }}
-              transition={{ duration: 0.35, delay: Math.min(idx * 0.04, 0.24), ease: [0.16, 1, 0.3, 1] }}
-            >
+          {students.map((student) => (
+            <div key={student.id}>
               <ProfileCard student={student} />
-            </motion.div>
+            </div>
           ))}
         </div>
       )}

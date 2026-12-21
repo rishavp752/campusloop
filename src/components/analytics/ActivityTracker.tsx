@@ -40,7 +40,7 @@ export default function ActivityTracker() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: pathname || "/", isHeartbeat: true }),
       }).catch(() => {});
-    }, 60_000);
+    }, 120_000);
     return () => clearInterval(interval);
   }, [user, pathname]);
 

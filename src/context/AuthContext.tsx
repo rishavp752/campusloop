@@ -98,7 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       refreshUser();
-    }, 30000);
+    }, 60000);
     return () => clearInterval(interval);
   }, [user, refreshUser]);
 

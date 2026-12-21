@@ -23,6 +23,34 @@ import {
 } from "lucide-react";
 import CreatePostModal from "@/components/posts/CreatePostModal";
 import { motion, AnimatePresence } from "framer-motion";
+import { getCached, setCached } from "@/lib/fast-cache";
+
+const ENABLE_PREFETCH = process.env.NODE_ENV === "production";
+
+function warmDataCache(href: string) {
+  if (href === "/explore" && !getCached("discover:", false)) {
+    fetch("/api/discover")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.students) setCached("discover:", d.students, 30_000);
+      })
+      .catch(() => {});
+  } else if (href === "/leaderboard" && !getCached("leaderboard:timeframe=overall", false)) {
+    fetch("/api/leaderboard?timeframe=overall")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.leaderboard) setCached("leaderboard:timeframe=overall", d.leaderboard, 30_000);
+      })
+      .catch(() => {});
+  } else if (href === "/anonymous" && !getCached("posts:latest", false)) {
+    fetch("/api/posts?tab=latest")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.posts) setCached("posts:latest", d.posts, 20_000);
+      })
+      .catch(() => {});
+  }
+}
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -30,7 +58,58 @@ export default function Navbar() {
   const { user, counts, logout } = useAuth();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setPendingHref(null);
+    if (pendingTimerRef.current) {
+      clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = null;
+    }
+  }, [pathname]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+    };
+  }, []);
+
+  const handleNavClick = (href: string) => {
+    if (href === pathname) return;
+    setPendingHref(href);
+    if (pendingTimerRef.current) clearTimeout(pendingTimerRef.current);
+    pendingTimerRef.current = setTimeout(() => setPendingHref(null), 5000);
+  };
+
+  const handleNavIntent = (href: string) => {
+    if (ENABLE_PREFETCH) {
+      router.prefetch(href);
+    }
+    warmDataCache(href);
+  };
+
+  // Pre-warm core routes & public data during browser idle time for instant 0ms tab switches
+  useEffect(() => {
+    const warm = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (ENABLE_PREFETCH) {
+        ["/home", "/explore", "/leaderboard", "/anonymous", "/race", "/messages", "/groups"].forEach(
+          (route) => {
+            try {
+              router.prefetch(route);
+            } catch {}
+          }
+        );
+      }
+      warmDataCache("/explore");
+      warmDataCache("/leaderboard");
+      warmDataCache("/anonymous");
+    };
+    const timer = setTimeout(warm, 800);
+    return () => clearTimeout(timer);
+  }, [router]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -76,11 +155,13 @@ export default function Navbar() {
         { label: "Race", href: "/race" },
       ];
 
+  const effectivePath = pendingHref || pathname;
+
   const isLinkActive = (href: string) => {
     if (href === "/" || href === "/home") {
-      return pathname === "/" || pathname === "/home";
+      return effectivePath === "/" || effectivePath === "/home";
     }
-    return pathname.startsWith(href);
+    return effectivePath.startsWith(href);
   };
 
   const mobileNavItems = [
@@ -102,13 +183,29 @@ export default function Navbar() {
 
   return (
     <>
+      {/* SLIM INSTANT ROUTE TRANSITION BAR */}
+      <AnimatePresence>
+        {pendingHref && (
+          <motion.div
+            key="nav-progress"
+            initial={{ scaleX: 0, opacity: 1 }}
+            animate={{ scaleX: 0.85, opacity: 1 }}
+            exit={{ scaleX: 1, opacity: 0 }}
+            transition={{ duration: 0.45, ease: "easeOut" }}
+            style={{ transformOrigin: "left" }}
+            className="fixed top-0 inset-x-0 z-50 h-[2.5px] bg-primary pointer-events-none"
+          />
+        )}
+      </AnimatePresence>
+
       {/* DESKTOP STICKY ARCHITECTURAL HEADER (>= 1024px) */}
       <header className="hidden lg:block fixed top-0 inset-x-0 z-40 h-16 glass-strong hairline-b">
         <div className="mx-auto max-w-6xl h-full px-8 flex items-center justify-between gap-8">
           {/* Zone 1: Clean Single-Line Brand Wordmark */}
           <Link
-            prefetch={false}
+            prefetch={ENABLE_PREFETCH}
             href={user ? "/home" : "/"}
+            onClick={() => handleNavClick(user ? "/home" : "/")}
             className="flex items-center gap-2.5 group whitespace-nowrap shrink-0"
           >
             <span className="w-8 h-8 rounded-xl bg-primary text-on-primary flex items-center justify-center shadow-sm transition-transform duration-300 group-hover:scale-105">
@@ -150,9 +247,13 @@ export default function Navbar() {
               const active = isLinkActive(link.href);
               return (
                 <Link
-                  prefetch={false}
+                  prefetch={ENABLE_PREFETCH}
                   key={link.href}
                   href={link.href}
+                  onMouseEnter={() => handleNavIntent(link.href)}
+                  onFocus={() => handleNavIntent(link.href)}
+                  onTouchStart={() => handleNavIntent(link.href)}
+                  onClick={() => handleNavClick(link.href)}
                   className={`relative py-5 text-[13.5px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                     active ? "text-text" : "text-muted hover:text-text"
                   }`}
@@ -222,7 +323,7 @@ export default function Navbar() {
                         </div>
 
                         <Link
-                          prefetch={false}
+                          prefetch={ENABLE_PREFETCH}
                           href={`/u/${user.username}`}
                           onClick={() => setIsUserMenuOpen(false)}
                           className="flex items-center gap-2.5 px-3 py-2 text-sm text-text hover:bg-soft rounded-lg transition-colors"
@@ -232,7 +333,7 @@ export default function Navbar() {
                         </Link>
 
                         <Link
-                          prefetch={false}
+                          prefetch={ENABLE_PREFETCH}
                           href="/groups"
                           onClick={() => setIsUserMenuOpen(false)}
                           className="flex items-center justify-between px-3 py-2 text-sm text-text hover:bg-soft rounded-lg transition-colors"
@@ -249,7 +350,7 @@ export default function Navbar() {
                         </Link>
 
                         <Link
-                          prefetch={false}
+                          prefetch={ENABLE_PREFETCH}
                           href="/crushes"
                           onClick={() => setIsUserMenuOpen(false)}
                           className="flex items-center gap-2.5 px-3 py-2 text-sm text-text hover:bg-soft rounded-lg transition-colors"
@@ -259,7 +360,7 @@ export default function Navbar() {
                         </Link>
 
                         <Link
-                          prefetch={false}
+                          prefetch={ENABLE_PREFETCH}
                           href="/notifications"
                           onClick={() => setIsUserMenuOpen(false)}
                           className="flex items-center justify-between px-3 py-2 text-sm text-text hover:bg-soft rounded-lg transition-colors"
@@ -273,7 +374,7 @@ export default function Navbar() {
                         </Link>
 
                         <Link
-                          prefetch={false}
+                          prefetch={ENABLE_PREFETCH}
                           href="/settings"
                           onClick={() => setIsUserMenuOpen(false)}
                           className="flex items-center gap-2.5 px-3 py-2 text-sm text-text hover:bg-soft rounded-lg transition-colors"
@@ -284,7 +385,7 @@ export default function Navbar() {
 
                         {user.role === "ADMIN" && (
                           <Link
-                            prefetch={false}
+                            prefetch={ENABLE_PREFETCH}
                             href="/admin"
                             onClick={() => setIsUserMenuOpen(false)}
                             className="flex items-center gap-2.5 px-3 py-2 text-sm text-text hover:bg-soft rounded-lg transition-colors"
@@ -315,14 +416,14 @@ export default function Navbar() {
             ) : (
               <div className="flex items-center gap-4">
                 <Link
-                  prefetch={false}
+                  prefetch={ENABLE_PREFETCH}
                   href="/login"
                   className="text-[13.5px] font-medium text-muted hover:text-text transition-colors whitespace-nowrap shrink-0"
                 >
                   Sign in
                 </Link>
                 <Link
-                  prefetch={false}
+                  prefetch={ENABLE_PREFETCH}
                   href="/signup"
                   className="px-4 py-2 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0"
                 >
@@ -337,7 +438,7 @@ export default function Navbar() {
       {/* MOBILE TOP BAR (< 1024px) */}
       <header className="lg:hidden fixed top-0 inset-x-0 h-14 glass-strong hairline-b px-4 flex items-center justify-between z-40">
         <Link
-          prefetch={false}
+          prefetch={ENABLE_PREFETCH}
           href={user ? "/home" : "/"}
           className="flex items-center gap-2 whitespace-nowrap shrink-0"
         >
@@ -362,7 +463,7 @@ export default function Navbar() {
           <ThemeToggle />
 
           {user ? (
-            <Link prefetch={false} href={`/u/${user.username}`}>
+            <Link prefetch={ENABLE_PREFETCH} href={`/u/${user.username}`}>
               <Avatar
                 name={user.profile?.displayName}
                 username={user.username}
@@ -372,7 +473,7 @@ export default function Navbar() {
             </Link>
           ) : (
             <Link
-              prefetch={false}
+              prefetch={ENABLE_PREFETCH}
               href="/signup"
               className="px-3.5 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-medium whitespace-nowrap shrink-0"
             >
@@ -390,9 +491,10 @@ export default function Navbar() {
             const Icon = item.icon;
             return (
               <Link
-                prefetch={false}
+                prefetch={ENABLE_PREFETCH}
                 key={item.href}
                 href={item.href}
+                onClick={() => handleNavClick(item.href)}
                 className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 h-full transition-colors ${
                   active ? "text-primary font-medium" : "text-muted hover:text-text"
                 }`}

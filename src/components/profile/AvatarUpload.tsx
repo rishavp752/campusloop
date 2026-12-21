@@ -12,6 +12,47 @@ interface AvatarUploadProps {
   onAvatarUpdated?: (newUrl: string | null) => void;
 }
 
+const MAX_AVATAR_DIM = 256;
+const MAX_COMPRESSED_DATA_URL_LEN = 650_000;
+
+async function compressImageToDataUrl(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("Could not read image."));
+      image.src = objectUrl;
+    });
+
+    const srcSize = Math.min(img.naturalWidth, img.naturalHeight);
+    const sx = Math.max(0, (img.naturalWidth - srcSize) / 2);
+    const sy = Math.max(0, (img.naturalHeight - srcSize) / 2);
+    const targetSize = Math.min(MAX_AVATAR_DIM, srcSize || MAX_AVATAR_DIM);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = targetSize;
+    canvas.height = targetSize;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas is unavailable.");
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, sx, sy, srcSize, srcSize, 0, 0, targetSize, targetSize);
+
+    let dataUrl = canvas.toDataURL("image/webp", 0.82);
+    if (!dataUrl.startsWith("data:image/webp")) {
+      dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+    }
+    if (dataUrl.length > MAX_COMPRESSED_DATA_URL_LEN) {
+      dataUrl = canvas.toDataURL("image/jpeg", 0.65);
+    }
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export default function AvatarUpload({
   currentAvatarUrl,
   displayName,
@@ -44,15 +85,14 @@ export default function AvatarUpload({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Validate type
     const validTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
     if (!validTypes.includes(file.type)) {
-      setErrorMessage("Please select a valid image file (JPEG, PNG, or WebP).");
+      setErrorMessage("Please select a valid image file (JPEG, PNG, GIF, or WebP).");
       return;
     }
 
-    if (file.size > 2 * 1024 * 1024) {
-      setErrorMessage("Image exceeds 2MB size limit. Please choose a smaller photo.");
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMessage("Image exceeds 5MB size limit. Please choose a smaller photo.");
       return;
     }
 
@@ -71,12 +111,12 @@ export default function AvatarUpload({
     setErrorMessage(null);
 
     try {
-      const formData = new FormData();
-      formData.append("file", selectedFile);
+      const dataUrl = await compressImageToDataUrl(selectedFile);
 
       const res = await fetch("/api/users/avatar", {
         method: "POST",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dataUrl }),
       });
 
       const data = await res.json().catch(() => null);
@@ -99,7 +139,7 @@ export default function AvatarUpload({
         setTimeout(() => setSuccessMessage(null), 3500);
       }
     } catch {
-      setErrorMessage("Network error while uploading image. Please try again.");
+      setErrorMessage("Could not process or upload image. Please try another photo.");
     } finally {
       setIsUploading(false);
     }
@@ -153,7 +193,6 @@ export default function AvatarUpload({
 
   return (
     <div className="flex flex-col sm:flex-row items-center gap-6 p-4 rounded-[20px] bg-input-bg border border-input-border">
-      {/* Avatar Container with Hover Overlay */}
       <div className="relative group cursor-pointer" onClick={() => fileInputRef.current?.click()}>
         <div className="relative rounded-full ring-2 ring-primary/20 group-hover:ring-primary/60 transition-all p-1">
           <Avatar
@@ -163,14 +202,12 @@ export default function AvatarUpload({
             size="xl"
             className="w-20 h-20"
           />
-          {/* Subtle Dark Hover Badge */}
           <div className="absolute inset-1 rounded-full bg-black/40 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center text-white transition-opacity backdrop-blur-[2px]">
             <Camera className="w-5 h-5 mb-0.5" />
             <span className="text-[9px] font-medium tracking-tight">Change</span>
           </div>
         </div>
 
-        {/* Hidden File Input */}
         <input
           ref={fileInputRef}
           type="file"
@@ -180,18 +217,16 @@ export default function AvatarUpload({
         />
       </div>
 
-      {/* Control Actions & Status */}
       <div className="flex-1 flex flex-col gap-2 text-center sm:text-left">
         <div>
           <h3 className="font-sora font-semibold text-sm text-text">
             Profile Photo
           </h3>
           <p className="text-xs text-muted mt-0.5">
-            Accepts JPEG, PNG, or WebP up to 2MB. Rendered across your profile, discussions, and chat.
+            Accepts JPEG, PNG, GIF, or WebP up to 5MB. Automatically compressed for fast loading.
           </p>
         </div>
 
-        {/* Feedback messages */}
         {errorMessage && (
           <div className="flex items-center gap-1.5 text-xs text-coral">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -206,7 +241,6 @@ export default function AvatarUpload({
           </div>
         )}
 
-        {/* Action Buttons */}
         <div className="flex items-center gap-2 pt-1 flex-wrap justify-center sm:justify-start">
           {previewUrl ? (
             <>

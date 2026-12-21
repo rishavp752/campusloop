@@ -27,6 +27,10 @@ async function main() {
   console.log("Starting CampusLoop fresh database reset & seed...");
 
   // 1. Wipe all previous data completely
+  await prisma.groupMessage.deleteMany();
+  await prisma.groupInvitation.deleteMany();
+  await prisma.groupMember.deleteMany();
+  await prisma.group.deleteMany();
   await prisma.anonymousMessage.deleteMany();
   await prisma.anonymousConversation.deleteMany();
   await prisma.anonymousBlock.deleteMany();

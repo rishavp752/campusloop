@@ -24,6 +24,7 @@ import {
 import Link from "next/link";
 import { motion } from "framer-motion";
 import GlassCrackOverlay from "@/components/ui/GlassCrackOverlay";
+import { getCached, setCached } from "@/lib/fast-cache";
 
 interface ConversationItem {
   id: string;
@@ -149,6 +150,18 @@ function MessagesContent() {
       setIsLoadingList(false);
       return;
     }
+    const cacheKey = `messages:list:${user.id}`;
+    const cached = getCached<{
+      conversations: ConversationItem[];
+      anonConversations: AnonConversationItem[];
+      pendingRequests: any[];
+    }>(cacheKey, true);
+    if (cached) {
+      setConversations(cached.data.conversations);
+      setAnonConversations(cached.data.anonConversations);
+      setPendingRequests(cached.data.pendingRequests);
+      setIsLoadingList(false);
+    }
     try {
       const [convosRes, anonRes, reqRes] = await Promise.all([
         fetch("/api/messages"),
@@ -156,18 +169,30 @@ function MessagesContent() {
         fetch("/api/connections"),
       ]);
 
+      let nextConvos = cached?.data.conversations || [];
+      let nextAnon = cached?.data.anonConversations || [];
+      let nextReqs = cached?.data.pendingRequests || [];
+
       if (convosRes.ok) {
         const d = await convosRes.json().catch(() => ({}));
-        setConversations(d.conversations || []);
+        nextConvos = d.conversations || [];
+        setConversations(nextConvos);
       }
       if (anonRes.ok) {
         const d = await anonRes.json().catch(() => ({}));
-        setAnonConversations(d.conversations || []);
+        nextAnon = d.conversations || [];
+        setAnonConversations(nextAnon);
       }
       if (reqRes.ok) {
         const d = await reqRes.json().catch(() => ({}));
-        setPendingRequests(d.pendingRequests || []);
+        nextReqs = d.pendingRequests || [];
+        setPendingRequests(nextReqs);
       }
+      setCached(
+        cacheKey,
+        { conversations: nextConvos, anonConversations: nextAnon, pendingRequests: nextReqs },
+        30_000
+      );
     } catch (e) {
       console.error("Fetch messages lists error:", e);
     } finally {
@@ -206,7 +231,7 @@ function MessagesContent() {
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       fetchListData();
-    }, 5000);
+    }, 8000);
     return () => clearInterval(interval);
   }, [user, authLoading]);
 
@@ -248,7 +273,7 @@ function MessagesContent() {
     };
 
     loadThread(false);
-    const interval = setInterval(() => loadThread(true), 4000);
+    const interval = setInterval(() => loadThread(true), 7000);
     return () => {
       cancelled = true;
       clearInterval(interval);
@@ -293,7 +318,7 @@ function MessagesContent() {
     };
 
     loadAnonThread(false);
-    const interval = setInterval(() => loadAnonThread(true), 4000);
+    const interval = setInterval(() => loadAnonThread(true), 7000);
     return () => {
       cancelled = true;
       clearInterval(interval);
@@ -514,14 +539,14 @@ function MessagesContent() {
         </p>
         <div className="flex items-center justify-center gap-3 pt-2">
           <Link
-            prefetch={false}
+            prefetch={process.env.NODE_ENV === "production"}
             href="/login"
             className="px-5 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover transition-colors"
           >
             Sign in
           </Link>
           <Link
-            prefetch={false}
+            prefetch={process.env.NODE_ENV === "production"}
             href="/signup"
             className="px-5 py-2.5 rounded-xl hairline text-sm font-medium text-text hover:bg-soft transition-colors"
           >
@@ -610,7 +635,7 @@ function MessagesContent() {
           </button>
 
           <Link
-            prefetch={false}
+            prefetch={process.env.NODE_ENV === "production"}
             href="/groups"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg hairline text-xs font-medium text-text hover:bg-soft transition-colors whitespace-nowrap shrink-0"
           >

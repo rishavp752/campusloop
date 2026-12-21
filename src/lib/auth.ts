@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { prisma } from "@/lib/db";
 
@@ -161,8 +162,8 @@ export async function createSession(userId: string): Promise<string> {
   return rawToken;
 }
 
-// Get currently authenticated user with profile
-export async function getCurrentUser() {
+// Get currently authenticated user with profile (memoized per server request)
+export const getCurrentUser = cache(async () => {
   try {
     const cookieStore = cookies();
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
@@ -198,7 +199,7 @@ export async function getCurrentUser() {
     console.error("Auth getCurrentUser error:", error);
     return null;
   }
-}
+});
 
 // Destroy current session
 export async function destroySession(): Promise<void> {
