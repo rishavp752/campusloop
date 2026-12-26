@@ -1,4 +1,4 @@
-export type TrackId = "palm-bay" | "volcano-drift" | "neon-pier" | "sunset-archipelago";
+export type TrackId = "skyline-sunset" | "palm-bay" | "volcano-drift" | "neon-pier" | "sunset-archipelago";
 export type BuggyId = "sunburst" | "cobalt" | "coral" | "emerald";
 export type PowerUpType = "NITRO" | "SHIELD" | "ZAP" | "BOMB" | "OIL";
 
@@ -74,7 +74,7 @@ export interface TrackPoint {
 export interface TrackProp {
   x: number;
   z: number;
-  kind: "palm" | "umbrella" | "rock" | "lava" | "lamp";
+  kind: "palm" | "pine" | "umbrella" | "rock" | "lava" | "lamp";
   scale: number;
   yaw: number;
   color: string;
@@ -108,8 +108,50 @@ export interface TrackConfig {
   crateFractions: number[]; // 0..1 positions for item crate gates
 }
 
-// Large, expanded sweeping 3D Grand Prix circuits (~2,550–2,850m per lap!)
+// Large, expanded sweeping 3D Grand Prix circuits (~2,550–3,000m per lap!)
 export const TRACK_CONFIGS: TrackConfig[] = [
+  {
+    id: "skyline-sunset",
+    name: "Skyline Sunset Highway",
+    subtitle: "Wet twilight expressway, neon chevrons, city skyline & Ferris wheel",
+    difficulty: "High-Speed",
+    roadWidth: 32,
+    boundsHalfX: 700,
+    boundsHalfZ: 560,
+    palette: {
+      sky: "#3B285A",
+      fog: "#7C4C78",
+      water: "#2A1F47",
+      shore: "#4C3566",
+      terrain: "#222534",
+      road: "#242736",
+      roadLine: "#FBBF24",
+      curbA: "#A855F7",
+      curbB: "#38BDF8",
+      boost: "#38BDF8",
+      keyLight: "#FFBE88",
+      hemiSky: "#C084FC",
+      hemiGround: "#1E1B3A",
+    },
+    controlPoints: [
+      { x: -230, z: -320 },
+      { x: 40, z: -320 },
+      { x: 310, z: -310 },
+      { x: 510, z: -190 },
+      { x: 550, z: 10 },
+      { x: 410, z: 195 },
+      { x: 225, z: 310 },
+      { x: 30, z: 225 },
+      { x: -120, z: 120 },
+      { x: -285, z: 280 },
+      { x: -495, z: 215 },
+      { x: -555, z: 15 },
+      { x: -495, z: -185 },
+      { x: -395, z: -295 },
+    ],
+    boostFractions: [0.05, 0.16, 0.28, 0.4, 0.52, 0.64, 0.76, 0.87, 0.94],
+    crateFractions: [0.1, 0.22, 0.34, 0.46, 0.58, 0.7, 0.82, 0.9],
+  },
   {
     id: "palm-bay",
     name: "Palm Bay Circuit",
@@ -355,7 +397,9 @@ export function buildTrackData(config: TrackConfig): BuiltTrackData {
   // Deterministic scenery placed safely outside road shoulders
   const props: TrackProp[] = [];
   const kinds: TrackProp["kind"][] =
-    config.id === "palm-bay"
+    config.id === "skyline-sunset"
+      ? ["pine", "pine", "lamp", "rock"]
+      : config.id === "palm-bay"
       ? ["palm", "palm", "umbrella", "rock"]
       : config.id === "volcano-drift"
       ? ["rock", "lava", "rock", "rock"]
@@ -391,7 +435,10 @@ export function buildTrackData(config: TrackConfig): BuiltTrackData {
       if (tooClose) continue;
 
       let kind = kinds[(i + (side > 0 ? 1 : 0)) % kinds.length];
-      if ((config.id === "neon-pier" || config.id === "sunset-archipelago") && i % 12 === 0) {
+      if (
+        (config.id === "skyline-sunset" || config.id === "neon-pier" || config.id === "sunset-archipelago") &&
+        i % 12 === 0
+      ) {
         kind = "lamp";
       }
 

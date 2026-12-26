@@ -24,9 +24,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       const urlTheme = urlParams.get("theme");
       if (urlTheme === "light" || urlTheme === "dark") {
         themeToApply = urlTheme;
-        localStorage.setItem("campusloop-theme", urlTheme);
+        localStorage.setItem("hive-theme", urlTheme);
       } else {
-        const savedTheme = localStorage.getItem("campusloop-theme") as Theme | null;
+        const savedTheme = localStorage.getItem("hive-theme") as Theme | null;
         if (savedTheme === "light" || savedTheme === "dark") {
           themeToApply = savedTheme;
         } else {
@@ -54,8 +54,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const setTheme = (t: Theme) => {
     setThemeState(t);
     try {
-      localStorage.setItem("campusloop-theme", t);
-      document.cookie = `campusloop_theme=${t}; path=/; max-age=31536000; SameSite=Lax`;
+      localStorage.setItem("hive-theme", t);
+      document.cookie = `hive_theme=${t}; path=/; max-age=31536000; SameSite=Lax`;
     } catch (e) {}
     applyTheme(t);
   };

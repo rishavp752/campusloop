@@ -21,12 +21,12 @@ const antiFlashScript = `
   try {
     var urlParams = new URLSearchParams(window.location.search);
     var urlTheme = urlParams.get('theme');
-    var cookieMatch = document.cookie.match(/(?:^|; )campusloop_theme=([^;]*)/);
+    var cookieMatch = document.cookie.match(/(?:^|; )hive_theme=([^;]*)/);
     var cookieTheme = cookieMatch ? decodeURIComponent(cookieMatch[1]) : null;
-    var saved = urlTheme || localStorage.getItem('campusloop-theme') || cookieTheme;
+    var saved = urlTheme || localStorage.getItem('hive-theme') || cookieTheme;
     if (urlTheme && (urlTheme === 'light' || urlTheme === 'dark')) {
-      localStorage.setItem('campusloop-theme', urlTheme);
-      document.cookie = 'campusloop_theme=' + urlTheme + '; path=/; max-age=31536000; SameSite=Lax';
+      localStorage.setItem('hive-theme', urlTheme);
+      document.cookie = 'hive_theme=' + urlTheme + '; path=/; max-age=31536000; SameSite=Lax';
     }
     var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     if (saved === 'dark' || (!saved && prefersDark)) {

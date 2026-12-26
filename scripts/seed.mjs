@@ -24,7 +24,7 @@ function hashRecoveryKey(recoveryKey) {
 }
 
 async function main() {
-  console.log("Starting CampusLoop fresh database reset & seed...");
+  console.log("Starting Hive fresh database reset & seed...");
 
   // 1. Wipe all previous data completely
   await prisma.groupMessage.deleteMany();
@@ -71,8 +71,8 @@ async function main() {
       collegeMembershipStatus: "VERIFIED_STUDENT",
       profile: {
         create: {
-          displayName: "CampusLoop Moderator",
-          bio: "Community safety & moderation steward across all partner campuses on CampusLoop.",
+          displayName: "Hive Moderator",
+          bio: "Community safety & moderation steward across all partner campuses on Hive.",
           college: "All Colleges & Universities",
           department: "Computer Science & Engineering",
           academicYear: "Alumni",
@@ -475,7 +475,7 @@ async function main() {
     },
   });
 
-  console.log("CampusLoop fresh multi-college database seed complete! (1 Admin + 10 Students)");
+  console.log("Hive fresh multi-college database seed complete! (1 Admin + 10 Students)");
 }
 
 main()

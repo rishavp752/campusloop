@@ -36,6 +36,7 @@ import {
   LogOut,
   Maximize2,
   Minimize2,
+  Pause,
   Play,
   Plus,
   RotateCcw,
@@ -43,6 +44,7 @@ import {
   Shield,
   Smartphone,
   Sparkles,
+  Star,
   Trophy,
   Users,
   Volume2,
@@ -168,7 +170,7 @@ interface StandingRow {
 
 const TOTAL_LAPS = 3;
 const MAX_GRID_SLOTS = 6;
-const RECORDS_KEY = "campusloop_buggy_records_v1";
+const RECORDS_KEY = "hive_buggy_records_v1";
 
 const BOT_NAMES = [
   "TurboKai",
@@ -300,10 +302,10 @@ export default function BuggyBlitzGame({
 }: BuggyBlitzGameProps) {
   const [phase, setPhase] = useState<GamePhase>("TITLE_MENU");
   const [playerName, setPlayerName] = useState(
-    defaultPlayerName ? defaultPlayerName.slice(0, 16) : "CampusRacer"
+    defaultPlayerName ? defaultPlayerName.slice(0, 16) : "HiveRacer"
   );
-  const [selectedTrackId, setSelectedTrackId] = useState<TrackId>("palm-bay");
-  const [selectedBuggyId, setSelectedBuggyId] = useState<BuggyId>("sunburst");
+  const [selectedTrackId, setSelectedTrackId] = useState<TrackId>("skyline-sunset");
+  const [selectedBuggyId, setSelectedBuggyId] = useState<BuggyId>("cobalt");
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>("PRO");
   const [cameraMode, setCameraMode] = useState<CameraMode>("CHASE");
 
@@ -326,6 +328,7 @@ export default function BuggyBlitzGame({
 
   // HUD state (throttled ~12Hz so React never slows WebGL 60fps!)
   const [countdownVal, setCountdownVal] = useState<number | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
   const [hudState, setHudState] = useState({
     position: 1,
     totalRacers: 6,
@@ -334,6 +337,11 @@ export default function BuggyBlitzGame({
     speedKmh: 0,
     powerUp: null as PowerUpType | null,
     driftPct: 0,
+    nitroPct: 100,
+    nitroActive: false,
+    driftMeters: 0,
+    nitroUsedCount: 0,
+    steerVisual: 0,
     eventBanner: null as string | null,
     wrongWay: false,
   });
@@ -361,10 +369,15 @@ export default function BuggyBlitzGame({
   const arenaRef = useRef<HTMLDivElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const transportModeRef = useRef<"ws" | "http">("ws");
+  const httpPollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const httpEventSeqRef = useRef<number>(0);
+  const httpSyncBusyRef = useRef<boolean>(false);
   const clientIdRef = useRef<string>("");
   const roomRef = useRef<RoomState | null>(null);
   const isMultiplayerRef = useRef(false);
   const phaseRef = useRef<GamePhase>("TITLE_MENU");
+  const isPausedRef = useRef(false);
   const cameraModeRef = useRef<CameraMode>("CHASE");
   const soundRef = useRef<RaceSoundFX | null>(null);
   const soloCountdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -400,6 +413,9 @@ export default function BuggyBlitzGame({
     oils: OilHazard[];
     bombs: BombProjectile[];
     heldPowerUp: PowerUpType | null;
+    nitroEnergy: number;
+    driftMeters: number;
+    nitroUsedCount: number;
     raceStartMs: number;
     localFinishSent: boolean;
     shakeTimer: number;
@@ -421,7 +437,7 @@ export default function BuggyBlitzGame({
   } | null>(null);
 
   useEffect(() => {
-    if (defaultPlayerName && playerName === "CampusRacer") {
+    if (defaultPlayerName && playerName === "HiveRacer") {
       setPlayerName(defaultPlayerName.slice(0, 16));
     }
   }, [defaultPlayerName, playerName]);
@@ -469,6 +485,10 @@ export default function BuggyBlitzGame({
   useEffect(() => {
     phaseRef.current = phase;
   }, [phase]);
+
+  useEffect(() => {
+    isPausedRef.current = isPaused;
+  }, [isPaused]);
 
   useEffect(() => {
     roomRef.current = roomState;
@@ -594,9 +614,23 @@ export default function BuggyBlitzGame({
     sim.bannerTimer = 0.9;
   }, []);
 
+  const triggerNitroBoost = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim || phaseRef.current !== "PLAYING" || isPausedRef.current) return;
+    const local = sim.racers.find((r) => r.isLocal);
+    if (!local || local.finished) return;
+    if (sim.nitroEnergy < 22) return;
+    sim.nitroEnergy = Math.max(0, sim.nitroEnergy - 42);
+    sim.nitroUsedCount += 1;
+    local.boostTimer = Math.max(local.boostTimer, 1.85);
+    soundRef.current?.boost();
+    sim.bannerText = "NITRO OVERDRIVE!";
+    sim.bannerTimer = 1.05;
+  }, []);
+
   const activatePowerUp = useCallback(() => {
     const sim = simRef.current;
-    if (!sim || phaseRef.current !== "PLAYING" || !sim.heldPowerUp) return;
+    if (!sim || phaseRef.current !== "PLAYING" || isPausedRef.current || !sim.heldPowerUp) return;
     const local = sim.racers.find((r) => r.isLocal);
     if (!local || local.finished) return;
 
@@ -604,10 +638,25 @@ export default function BuggyBlitzGame({
     sim.heldPowerUp = null;
 
     const sendAttack = (eventType: string, x: number, z: number, yaw: number) => {
-      if (isMultiplayerRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
+      if (!isMultiplayerRef.current) return;
+      if (transportModeRef.current === "ws" && wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(
           JSON.stringify({ type: "race:attack", eventType, x, y: z, angle: yaw })
         );
+      } else if (roomRef.current && clientIdRef.current) {
+        fetch("/api/race", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "attack",
+            code: roomRef.current.code,
+            clientId: clientIdRef.current,
+            eventType,
+            x,
+            y: z,
+            angle: yaw,
+          }),
+        }).catch(() => {});
       }
     };
 
@@ -616,14 +665,16 @@ export default function BuggyBlitzGame({
 
     if (item === "NITRO") {
       local.boostTimer = Math.max(local.boostTimer, 2.0);
+      sim.nitroUsedCount += 1;
+      sim.nitroEnergy = Math.min(100, sim.nitroEnergy + 45);
       soundRef.current?.boost();
       sim.bannerText = "NITRO SURGE!";
-      sim.bannerTimer = 1.3;
+      sim.bannerTimer = 1.25;
     } else if (item === "SHIELD") {
       local.shieldTimer = 6.0;
       soundRef.current?.pickup();
       sim.bannerText = "SHIELD ACTIVE";
-      sim.bannerTimer = 1.3;
+      sim.bannerTimer = 1.25;
     } else if (item === "OIL") {
       const ox = local.x - fx * 4.5;
       const oz = local.z - fz * 4.5;
@@ -653,7 +704,7 @@ export default function BuggyBlitzGame({
       });
       soundRef.current?.boost();
       sendAttack("BOMB", bx, bz, local.yaw);
-      sim.bannerText = "COCONUT BOMB FIRED!";
+      sim.bannerText = "BOMB FIRED!";
       sim.bannerTimer = 1.1;
     } else if (item === "ZAP") {
       soundRef.current?.boost();
@@ -687,14 +738,205 @@ export default function BuggyBlitzGame({
       }
       sendAttack("ZAP", local.x, local.z, local.yaw);
       sim.bannerText = "SHOCK ZAP!";
-      sim.bannerTimer = 1.25;
+      sim.bannerTimer = 1.2;
     }
   }, []);
 
-  // WebSocket setup for real-time multiplayer rooms
+  const stopHttpPolling = useCallback(() => {
+    if (httpPollTimerRef.current) {
+      clearInterval(httpPollTimerRef.current);
+      httpPollTimerRef.current = null;
+    }
+    httpSyncBusyRef.current = false;
+  }, []);
+
+  const applyServerRoomSnapshot = useCallback(
+    (r: RoomState & { countdownCount?: number }) => {
+      setRoomState(r);
+      const myId = clientIdRef.current;
+
+      if (r.status === "LOBBY" && (phaseRef.current === "GAME_OVER" || phaseRef.current === "TITLE_MENU")) {
+        setPhase("LOBBY");
+        return;
+      }
+
+      if (r.status === "COUNTDOWN") {
+        pendingSetupRef.current = {
+          trackId: r.trackId,
+          humanPlayers: r.players.map((p) => ({
+            id: p.id,
+            name: p.name,
+            buggyId: p.buggyId,
+            slot: p.slot,
+            isLocal: p.id === myId,
+          })),
+          fillBots: r.fillBots,
+          seedStr: r.code,
+        };
+        const nextCount = r.countdownCount && r.countdownCount > 0 ? r.countdownCount : 1;
+        setCountdownVal((prev) => {
+          if (prev !== nextCount) soundRef.current?.countdownBeep(false);
+          return nextCount;
+        });
+        if (phaseRef.current !== "COUNTDOWN") setPhase("COUNTDOWN");
+        return;
+      }
+
+      if (r.status === "RACING" && phaseRef.current !== "PLAYING" && phaseRef.current !== "GAME_OVER") {
+        if (!pendingSetupRef.current) {
+          pendingSetupRef.current = {
+            trackId: r.trackId,
+            humanPlayers: r.players.map((p) => ({
+              id: p.id,
+              name: p.name,
+              buggyId: p.buggyId,
+              slot: p.slot,
+              isLocal: p.id === myId,
+            })),
+            fillBots: r.fillBots,
+            seedStr: r.code,
+          };
+        }
+        setCountdownVal(null);
+        if (simRef.current) {
+          const now = performance.now();
+          simRef.current.raceStartMs = now;
+          simRef.current.racers.forEach((rc) => {
+            rc.lapStartMs = now;
+          });
+        }
+        soundRef.current?.countdownBeep(true);
+        setPhase("PLAYING");
+        return;
+      }
+
+      if (r.status === "FINISHED" && phaseRef.current === "PLAYING") {
+        const sim = simRef.current;
+        if (sim) {
+          const rows: StandingRow[] = sim.racers.map((sr) => {
+            const srv = r.players.find((rp) => rp.id === sr.id);
+            return {
+              id: sr.id,
+              name: sr.name,
+              buggyId: sr.buggyId,
+              isBot: sr.isBot,
+              isLocal: sr.isLocal,
+              finishTimeMs: srv?.finishTimeMs ?? sr.finishTimeMs,
+              bestLapMs: srv?.bestLapMs ?? sr.bestLapMs,
+              lap: sr.lap,
+              progress: sr.progress,
+            };
+          });
+          rows.sort((a, b) => {
+            if (a.finishTimeMs !== null && b.finishTimeMs !== null) return a.finishTimeMs - b.finishTimeMs;
+            if (a.finishTimeMs !== null) return -1;
+            if (b.finishTimeMs !== null) return 1;
+            return b.progress - a.progress;
+          });
+          setStandings(rows);
+          setPhase("GAME_OVER");
+        }
+      }
+    },
+    []
+  );
+
+  const startHttpPolling = useCallback(
+    (code: string) => {
+      stopHttpPolling();
+      transportModeRef.current = "http";
+      setWsConnected(true);
+      const tick = async () => {
+        if (httpSyncBusyRef.current || !isMultiplayerRef.current) return;
+        const myId = clientIdRef.current;
+        if (!myId) return;
+        httpSyncBusyRef.current = true;
+        try {
+          const sim = simRef.current;
+          const local =
+            phaseRef.current === "PLAYING" && sim
+              ? sim.racers.find((r) => r.isLocal)
+              : null;
+          const res = await fetch("/api/race", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "sync",
+              code,
+              clientId: myId,
+              sinceSeq: httpEventSeqRef.current,
+              state: local
+                ? {
+                    x: Math.round(local.x * 100) / 100,
+                    y: Math.round(local.z * 100) / 100,
+                    angle: Math.round(local.yaw * 1000) / 1000,
+                    speed: Math.round(local.speed * 10) / 10,
+                    lap: local.lap,
+                    progress: local.progress,
+                    drift: local.isDrifting,
+                    boost: local.boostTimer > 0,
+                    shield: local.shieldTimer > 0,
+                    spinTimer: Math.round(local.spinTimer * 100) / 100,
+                  }
+                : undefined,
+            }),
+          });
+          if (!res.ok) {
+            if (res.status === 404) {
+              setRoomError("Room closed by host.");
+              stopHttpPolling();
+            }
+            return;
+          }
+          const data = await res.json();
+          if (data.room) applyServerRoomSnapshot(data.room);
+          if (typeof data.eventSeq === "number") httpEventSeqRef.current = data.eventSeq;
+          if (sim && Array.isArray(data.peers)) {
+            for (const peer of data.peers) {
+              const target = sim.racers.find((r) => r.id === peer.id);
+              if (target && !target.isLocal) {
+                target.targetX = peer.x;
+                target.targetZ = peer.y;
+                target.targetYaw = peer.angle;
+                target.targetSpeed = peer.speed;
+                target.lap = peer.lap;
+                target.progress = peer.progress;
+                target.isDrifting = peer.drift;
+                if (peer.boost) target.boostTimer = Math.max(target.boostTimer, 0.25);
+                if (peer.shield) target.shieldTimer = Math.max(target.shieldTimer, 0.35);
+                else target.shieldTimer = 0;
+                target.spinTimer = peer.spinTimer;
+              }
+            }
+          }
+          if (sim && Array.isArray(data.events)) {
+            for (const ev of data.events) {
+              sim.pendingEvents.push({
+                eventType: String(ev.eventType || ""),
+                senderId: String(ev.senderId || ""),
+                senderName: String(ev.senderName || "Rival"),
+                x: Number(ev.x) || 0,
+                z: Number(ev.y) || 0,
+                yaw: Number(ev.angle) || 0,
+              });
+            }
+          }
+        } catch {
+          // Transient blip; retry next interval
+        } finally {
+          httpSyncBusyRef.current = false;
+        }
+      };
+      httpPollTimerRef.current = setInterval(tick, 180);
+    },
+    [applyServerRoomSnapshot, stopHttpPolling]
+  );
+
+  // WebSocket setup with fast automatic fallback to /api/race if proxy blocks upgrades
   const ensureWebSocket = useCallback((): Promise<WebSocket> => {
     return new Promise((resolve, reject) => {
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        transportModeRef.current = "ws";
         resolve(wsRef.current);
         return;
       }
@@ -705,34 +947,56 @@ export default function BuggyBlitzGame({
       }
 
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      let settled = false;
       const ws = new WebSocket(`${proto}//${window.location.host}/ws/race`);
       wsRef.current = ws;
 
       const timer = setTimeout(() => {
-        reject(new Error("Could not connect to multiplayer server."));
-      }, 6000);
+        if (settled) return;
+        settled = true;
+        try {
+          ws.close();
+        } catch {}
+        reject(new Error("WebSocket timed out"));
+      }, 2800);
 
       ws.onopen = () => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
+        transportModeRef.current = "ws";
+        stopHttpPolling();
         setWsConnected(true);
         setRoomError(null);
+        if (clientIdRef.current) {
+          ws.send(JSON.stringify({ type: "session:hello", clientId: clientIdRef.current }));
+        }
         resolve(ws);
       };
 
       ws.onerror = () => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
         setWsConnected(false);
-        setRoomError("Connection error. Ensure server is running.");
         reject(new Error("WebSocket error"));
       };
 
       ws.onclose = () => {
-        setWsConnected(false);
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(new Error("WebSocket closed"));
+        }
         if (
           isMultiplayerRef.current &&
+          roomRef.current?.code &&
           (phaseRef.current === "LOBBY" || phaseRef.current === "COUNTDOWN" || phaseRef.current === "PLAYING")
         ) {
-          setRoomError("Connection lost. You can finish locally or return to menu to rejoin.");
+          // Seamlessly transition to HTTP sync instead of kicking player out!
+          startHttpPolling(roomRef.current.code);
+        } else {
+          setWsConnected(false);
         }
       };
 
@@ -769,41 +1033,7 @@ export default function BuggyBlitzGame({
         }
 
         if (type === "room:state") {
-          const r = msg.room as RoomState;
-          setRoomState(r);
-
-          if (r.status === "LOBBY" && phaseRef.current === "GAME_OVER") {
-            setPhase("LOBBY");
-            return;
-          }
-
-          if (r.status === "FINISHED" && phaseRef.current === "PLAYING") {
-            const sim = simRef.current;
-            if (sim) {
-              const rows: StandingRow[] = sim.racers.map((sr) => {
-                const srv = r.players.find((rp) => rp.id === sr.id);
-                return {
-                  id: sr.id,
-                  name: sr.name,
-                  buggyId: sr.buggyId,
-                  isBot: sr.isBot,
-                  isLocal: sr.isLocal,
-                  finishTimeMs: srv?.finishTimeMs ?? sr.finishTimeMs,
-                  bestLapMs: srv?.bestLapMs ?? sr.bestLapMs,
-                  lap: sr.lap,
-                  progress: sr.progress,
-                };
-              });
-              rows.sort((a, b) => {
-                if (a.finishTimeMs !== null && b.finishTimeMs !== null) return a.finishTimeMs - b.finishTimeMs;
-                if (a.finishTimeMs !== null) return -1;
-                if (b.finishTimeMs !== null) return 1;
-                return b.progress - a.progress;
-              });
-              setStandings(rows);
-              setPhase("GAME_OVER");
-            }
-          }
+          applyServerRoomSnapshot(msg.room as RoomState);
           return;
         }
 
@@ -891,35 +1121,76 @@ export default function BuggyBlitzGame({
         }
       };
     });
-  }, []);
+  }, [applyServerRoomSnapshot, startHttpPolling, stopHttpPolling]);
 
-  // Auto-join via ?room= query param
+  // Auto-join via ?room= query param (tries WS, seamlessly falls back to HTTP)
+  const joinRoomDirect = useCallback(
+    async (rawCode: string) => {
+      const clean = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (clean.length < 4) {
+        setRoomError("Enter a valid 6-character room code.");
+        return;
+      }
+      setIsConnectingRoom(true);
+      setRoomError(null);
+      try {
+        try {
+          const ws = await ensureWebSocket();
+          ws.send(
+            JSON.stringify({
+              type: "room:join",
+              code: clean,
+              name: playerName,
+              buggyId: selectedBuggyId,
+            })
+          );
+        } catch {
+          // Automatic HTTP fallback so joining works even if proxy blocks WebSockets!
+          const res = await fetch("/api/race", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "join",
+              code: clean,
+              clientId: clientIdRef.current || undefined,
+              name: playerName,
+              buggyId: selectedBuggyId,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.room) {
+            setRoomError(data.error || "Could not join room. Check the code.");
+            return;
+          }
+          clientIdRef.current = data.clientId;
+          setClientId(data.clientId);
+          httpEventSeqRef.current = data.eventSeq || 0;
+          setRoomState(data.room);
+          setIsMultiplayerMode(true);
+          setRoomError(null);
+          setPhase("LOBBY");
+          startHttpPolling(data.room.code);
+        }
+      } catch {
+        setRoomError("Unable to reach room right now. Please try again.");
+      } finally {
+        setIsConnectingRoom(false);
+      }
+    },
+    [ensureWebSocket, playerName, selectedBuggyId, startHttpPolling]
+  );
+
   useEffect(() => {
     if (!initialRoomCode) return;
     const clean = initialRoomCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (!clean) return;
-    let cancelled = false;
-    ensureWebSocket()
-      .then((ws) => {
-        if (cancelled) return;
-        ws.send(
-          JSON.stringify({
-            type: "room:join",
-            code: clean,
-            name: playerName,
-            buggyId: selectedBuggyId,
-          })
-        );
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+    void joinRoomDirect(clean);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialRoomCode]);
 
   useEffect(() => {
     return () => {
+      stopHttpPolling();
       if (soloCountdownTimerRef.current) clearInterval(soloCountdownTimerRef.current);
       if (wsRef.current) {
         try {
@@ -927,20 +1198,21 @@ export default function BuggyBlitzGame({
         } catch {}
       }
     };
-  }, []);
+  }, [stopHttpPolling]);
 
   // Solo Quick Start
   const startSoloRace = useCallback(() => {
+    stopHttpPolling();
     if (soloCountdownTimerRef.current) {
       clearInterval(soloCountdownTimerRef.current);
       soloCountdownTimerRef.current = null;
     }
+    setIsPaused(false);
     setIsMultiplayerMode(false);
     setRoomState(null);
     setRoomError(null);
     setDismissRotatePrompt(false);
 
-    // On phones/tablets, launch right into fullscreen landscape like native racing games
     if (typeof window !== "undefined" && (window.innerWidth < 1024 || isTouchDevice)) {
       void enterLandscapeFullscreen();
     }
@@ -987,25 +1259,54 @@ export default function BuggyBlitzGame({
         soundRef.current?.countdownBeep(true);
       }
     }, 850);
-  }, [playerName, selectedBuggyId, selectedTrackId, isTouchDevice, enterLandscapeFullscreen]);
+  }, [playerName, selectedBuggyId, selectedTrackId, isTouchDevice, enterLandscapeFullscreen, stopHttpPolling]);
 
   const handleCreateRoom = async () => {
     if (isConnectingRoom) return;
     setIsConnectingRoom(true);
     setRoomError(null);
     try {
-      const ws = await ensureWebSocket();
-      ws.send(
-        JSON.stringify({
-          type: "room:create",
-          name: playerName,
-          buggyId: selectedBuggyId,
-          trackId: selectedTrackId,
-          fillBots: true,
-        })
-      );
+      try {
+        const ws = await ensureWebSocket();
+        ws.send(
+          JSON.stringify({
+            type: "room:create",
+            name: playerName,
+            buggyId: selectedBuggyId,
+            trackId: selectedTrackId,
+            fillBots: true,
+          })
+        );
+      } catch {
+        // Automatic HTTP fallback ensures room creation works on EVERY network/proxy!
+        const res = await fetch("/api/race", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "create",
+            clientId: clientIdRef.current || undefined,
+            name: playerName,
+            buggyId: selectedBuggyId,
+            trackId: selectedTrackId,
+            fillBots: true,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.room) {
+          setRoomError(data.error || "Could not create room.");
+          return;
+        }
+        clientIdRef.current = data.clientId;
+        setClientId(data.clientId);
+        httpEventSeqRef.current = data.eventSeq || 0;
+        setRoomState(data.room);
+        setIsMultiplayerMode(true);
+        setRoomError(null);
+        setPhase("LOBBY");
+        startHttpPolling(data.room.code);
+      }
     } catch {
-      setRoomError("Unable to open multiplayer connection.");
+      setRoomError("Unable to create room right now. Please try again.");
     } finally {
       setIsConnectingRoom(false);
     }
@@ -1014,38 +1315,29 @@ export default function BuggyBlitzGame({
   const handleJoinRoom = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (isConnectingRoom) return;
-    const clean = joinCodeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (clean.length < 4) {
-      setRoomError("Enter a valid 6-character room code.");
-      return;
-    }
-    setIsConnectingRoom(true);
-    setRoomError(null);
-    try {
-      const ws = await ensureWebSocket();
-      ws.send(
-        JSON.stringify({
-          type: "room:join",
-          code: clean,
-          name: playerName,
-          buggyId: selectedBuggyId,
-        })
-      );
-    } catch {
-      setRoomError("Unable to connect to room.");
-    } finally {
-      setIsConnectingRoom(false);
-    }
+    await joinRoomDirect(joinCodeInput);
   };
 
   const leaveRoomToMenu = () => {
+    stopHttpPolling();
     if (soloCountdownTimerRef.current) {
       clearInterval(soloCountdownTimerRef.current);
       soloCountdownTimerRef.current = null;
     }
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+    if (transportModeRef.current === "ws" && wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "room:leave" }));
+    } else if (roomRef.current && clientIdRef.current) {
+      fetch("/api/race", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "leave",
+          code: roomRef.current.code,
+          clientId: clientIdRef.current,
+        }),
+      }).catch(() => {});
     }
+    setIsPaused(false);
     setRoomState(null);
     setIsMultiplayerMode(false);
     setCountdownVal(null);
@@ -1058,33 +1350,101 @@ export default function BuggyBlitzGame({
   };
 
   const updateRoomConfig = (patch: Partial<{ trackId: TrackId; buggyId: BuggyId; fillBots: boolean }>) => {
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
     if (patch.buggyId) setSelectedBuggyId(patch.buggyId);
     if (patch.trackId) setSelectedTrackId(patch.trackId);
-    wsRef.current.send(JSON.stringify({ type: "room:config", ...patch }));
+    if (transportModeRef.current === "ws" && wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "room:config", ...patch }));
+    } else if (roomRef.current && clientIdRef.current) {
+      fetch("/api/race", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "config",
+          code: roomRef.current.code,
+          clientId: clientIdRef.current,
+          ...patch,
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.room) setRoomState(d.room);
+        })
+        .catch(() => {});
+    }
   };
 
   const toggleReady = () => {
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN || !roomState) return;
+    if (!roomState) return;
     const me = roomState.players.find((p) => p.id === clientId);
-    wsRef.current.send(JSON.stringify({ type: "room:ready", ready: !me?.ready }));
+    if (transportModeRef.current === "ws" && wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "room:ready", ready: !me?.ready }));
+    } else if (clientIdRef.current) {
+      fetch("/api/race", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "ready",
+          code: roomState.code,
+          clientId: clientIdRef.current,
+          ready: !me?.ready,
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.room) setRoomState(d.room);
+        })
+        .catch(() => {});
+    }
   };
 
   const startMultiplayerRace = () => {
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    setIsPaused(false);
     setDismissRotatePrompt(false);
     if (typeof window !== "undefined" && (window.innerWidth < 1024 || isTouchDevice)) {
       void enterLandscapeFullscreen();
     }
-    wsRef.current.send(JSON.stringify({ type: "race:start" }));
+    if (transportModeRef.current === "ws" && wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "race:start" }));
+    } else if (roomRef.current && clientIdRef.current) {
+      fetch("/api/race", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "start",
+          code: roomRef.current.code,
+          clientId: clientIdRef.current,
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.room) applyServerRoomSnapshot(d.room);
+        })
+        .catch(() => {});
+    }
   };
 
   const returnToMultiplayerLobby = () => {
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+    if (transportModeRef.current === "ws" && wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "race:reset" }));
+    } else if (roomRef.current && clientIdRef.current) {
+      fetch("/api/race", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reset",
+          code: roomRef.current.code,
+          clientId: clientIdRef.current,
+        }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.room) setRoomState(d.room);
+          setPhase("LOBBY");
+        })
+        .catch(() => setPhase("TITLE_MENU"));
+    } else {
       setPhase("TITLE_MENU");
-      return;
     }
-    wsRef.current.send(JSON.stringify({ type: "race:reset" }));
   };
 
   const copyShareItem = (kind: "code" | "link") => {
@@ -1134,9 +1494,14 @@ export default function BuggyBlitzGame({
         e.preventDefault();
       } else if (k === "shift") {
         keysRef.current.drift = true;
+      } else if (k === "n") {
+        triggerNitroBoost();
       } else if (k === " " || k === "e") {
         e.preventDefault();
         activatePowerUp();
+      } else if (k === "p" || k === "escape") {
+        e.preventDefault();
+        setIsPaused((prev) => !prev);
       } else if (k === "r") {
         resetLocalToTrack();
       } else if (k === "c") {
@@ -1175,9 +1540,9 @@ export default function BuggyBlitzGame({
       window.removeEventListener("blur", clearAllKeys);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [activatePowerUp, resetLocalToTrack]);
+  }, [activatePowerUp, resetLocalToTrack, triggerNitroBoost]);
 
-  // Helper to draw crisp 2D minimap onto corner overlay canvas
+  // Helper to draw clean transparent track minimap with purple player arrow (matching HUD design)
   const drawMinimap = useCallback((track: BuiltTrackData, racers: RacerSim[]) => {
     const mc = minimapRef.current;
     if (!mc) return;
@@ -1188,16 +1553,15 @@ export default function BuggyBlitzGame({
     const h = mc.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Background box
-    ctx.fillStyle = "rgba(8, 12, 24, 0.78)";
-    ctx.fillRect(0, 0, w, h);
+    const halfX = track.config.boundsHalfX * 0.9;
+    const halfZ = track.config.boundsHalfZ * 0.9;
+    const pad = 12;
+    const toX = (wx: number) => ((wx + halfX) / (halfX * 2)) * (w - pad * 2) + pad;
+    const toY = (wz: number) => ((wz + halfZ) / (halfZ * 2)) * (h - pad * 2) + pad;
 
-    const halfX = track.config.boundsHalfX * 0.88;
-    const halfZ = track.config.boundsHalfZ * 0.88;
-    const toX = (wx: number) => ((wx + halfX) / (halfX * 2)) * (w - 18) + 9;
-    const toY = (wz: number) => ((wz + halfZ) / (halfZ * 2)) * (h - 18) + 9;
-
-    // Road outline
+    // Subtle dark outer track silhouette + crisp light-grey ribbon
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
     ctx.beginPath();
     for (let i = 0; i < track.spline.length; i += 4) {
       const pt = track.spline[i];
@@ -1205,27 +1569,50 @@ export default function BuggyBlitzGame({
       else ctx.lineTo(toX(pt.x), toY(pt.z));
     }
     ctx.closePath();
-    ctx.strokeStyle = "rgba(255,255,255,0.45)";
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = "rgba(15, 18, 30, 0.72)";
+    ctx.lineWidth = 8.5;
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(241, 245, 249, 0.85)";
+    ctx.lineWidth = 4.2;
     ctx.stroke();
 
-    // Start marker
-    const sp = track.spline[0];
-    ctx.fillStyle = "#FACC15";
-    ctx.fillRect(toX(sp.x) - 3, toY(sp.z) - 3, 6, 6);
-
-    // Racers
+    // Opponents as bright colored dots
     for (const r of racers) {
-      const bCfg = BUGGIES.find((b) => b.id === r.buggyId) || BUGGIES[0];
-      ctx.fillStyle = r.isLocal ? "#FFFFFF" : bCfg.primary;
+      if (r.isLocal) continue;
+      ctx.fillStyle = r.isBot ? "#FACC15" : "#F43F5E";
       ctx.beginPath();
-      ctx.arc(toX(r.x), toY(r.z), r.isLocal ? 4.5 : 3.2, 0, Math.PI * 2);
+      ctx.arc(toX(r.x), toY(r.z), 4.2, 0, Math.PI * 2);
       ctx.fill();
-      if (r.isLocal) {
-        ctx.strokeStyle = "#2541F5";
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      }
+      ctx.strokeStyle = "rgba(0,0,0,0.65)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+
+    // Local player as vivid purple directional circle arrow
+    const local = racers.find((r) => r.isLocal);
+    if (local) {
+      const lx = toX(local.x);
+      const ly = toY(local.z);
+      ctx.fillStyle = "#9333EA";
+      ctx.beginPath();
+      ctx.arc(lx, ly, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate(Math.atan2(Math.sin(local.yaw), Math.cos(local.yaw)) - Math.PI * 0.5);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.moveTo(4.5, 0);
+      ctx.lineTo(-3.2, -3.2);
+      ctx.lineTo(-1.4, 0);
+      ctx.lineTo(-3.2, 3.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
   }, []);
 
@@ -1367,6 +1754,9 @@ export default function BuggyBlitzGame({
       oils: [],
       bombs: [],
       heldPowerUp: null,
+      nitroEnergy: 100,
+      driftMeters: 0,
+      nitroUsedCount: 0,
       raceStartMs: performance.now(),
       localFinishSent: false,
       shakeTimer: 0,
@@ -1491,13 +1881,32 @@ export default function BuggyBlitzGame({
         if (sim.bannerTimer <= 0) sim.bannerText = null;
       }
 
-      // Animate glowing boost pad chevrons
+      // Animate glowing boost pad chevrons, Ferris wheel, balloons & corner neon chevrons
+      const tSec = now * 0.001;
       if (sim.resources?.boostMaterials[0]?.map) {
         sim.resources.boostMaterials[0].map.offset.y -= dt * 1.4;
       }
+      if (sim.resources?.landmarks) {
+        const fw = sim.resources.landmarks.ferrisWheel;
+        if (fw && fw.userData.wheelRotor) {
+          fw.userData.wheelRotor.rotation.z += dt * 0.14;
+        }
+        for (const b of sim.resources.landmarks.balloons) {
+          b.group.position.y = b.baseY + Math.sin(tSec * 0.55 + b.phase) * 7.5;
+        }
+        for (const cm of sim.resources.landmarks.chevronMaterials) {
+          cm.opacity = 0.68 + Math.sin(tSec * 5.2) * 0.28;
+        }
+      }
+
+      // Freeze physics while paused (still renders crisp frame)
+      if (isPausedRef.current) {
+        renderer.render(scene, camera);
+        scheduleNext(tick);
+        return;
+      }
 
       // Rotate floating ? crates
-      const tSec = now * 0.001;
       for (const c of sim.crates) {
         if (c.cooldown > 0) {
           c.cooldown = Math.max(0, c.cooldown - dt);
@@ -1633,7 +2042,16 @@ export default function BuggyBlitzGame({
               wantDrift = false;
             }
 
-            // Drift & Mini-Turbo charge
+            // Drift & Mini-Turbo charge + real Nitro tank & Drift meters
+            if (r.isLocal && !r.finished) {
+              if (wantDrift) {
+                sim.driftMeters += Math.abs(r.speed) * dt * 0.65;
+                sim.nitroEnergy = Math.min(100, sim.nitroEnergy + dt * 22);
+              } else if (r.speed > 18 && r.boostTimer <= 0) {
+                sim.nitroEnergy = Math.min(100, sim.nitroEnergy + dt * 7.5);
+              }
+            }
+
             if (wantDrift) {
               r.isDrifting = true;
               r.driftCharge = Math.min(1.15, r.driftCharge + dt * 0.95);
@@ -1829,9 +2247,13 @@ export default function BuggyBlitzGame({
           for (const w of r.mesh.wheels) w.rotation.x = r.wheelSpin;
           for (const pv of r.mesh.frontPivots) pv.rotation.y = -r.steerVisual * 0.42;
 
-          r.mesh.flame.visible = r.boostTimer > 0;
-          if (r.boostTimer > 0) {
-            r.mesh.flame.scale.set(1, 1, 0.8 + ((now % 120) / 120) * 0.6);
+          const boosting = r.boostTimer > 0;
+          r.mesh.flameLeft.visible = boosting;
+          r.mesh.flameRight.visible = boosting;
+          if (boosting) {
+            const flick = 0.8 + ((now % 110) / 110) * 0.65;
+            r.mesh.flameLeft.scale.set(1, 1, flick);
+            r.mesh.flameRight.scale.set(1, 1, 0.85 + (((now + 55) % 110) / 110) * 0.6);
           }
           r.mesh.shield.visible = r.shieldTimer > 0;
           const brakeHex = isBraking || r.isDrifting ? 0xff2244 : 0x66111b;
@@ -1917,15 +2339,26 @@ export default function BuggyBlitzGame({
         const pos = sorted.findIndex((r) => r.id === local.id) + 1;
 
         if (isMultiplayerRef.current) {
-          if (!sim.localFinishSent && wsRef.current?.readyState === WebSocket.OPEN) {
+          if (!sim.localFinishSent) {
             sim.localFinishSent = true;
-            wsRef.current.send(
-              JSON.stringify({
-                type: "race:finish",
-                finishTimeMs: Math.round(local.finishTimeMs || now - sim.raceStartMs),
-                bestLapMs: local.bestLapMs ? Math.round(local.bestLapMs) : null,
-              })
-            );
+            const payload = {
+              finishTimeMs: Math.round(local.finishTimeMs || now - sim.raceStartMs),
+              bestLapMs: local.bestLapMs ? Math.round(local.bestLapMs) : null,
+            };
+            if (transportModeRef.current === "ws" && wsRef.current?.readyState === WebSocket.OPEN) {
+              wsRef.current.send(JSON.stringify({ type: "race:finish", ...payload }));
+            } else if (roomRef.current && clientIdRef.current) {
+              fetch("/api/race", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  action: "finish",
+                  code: roomRef.current.code,
+                  clientId: clientIdRef.current,
+                  ...payload,
+                }),
+              }).catch(() => {});
+            }
             saveRecord(sim.track.config.id, pos === 1, local.bestLapMs);
           }
           const othersStillRacing = sim.racers.some((r) => !r.isBot && !r.isLocal && !r.finished);
@@ -2012,9 +2445,14 @@ export default function BuggyBlitzGame({
           totalRacers: sim.racers.length,
           lap: local.lap,
           elapsedMs: phaseRef.current === "PLAYING" ? now - sim.raceStartMs : 0,
-          speedKmh: Math.round(Math.abs(local.speed) * 2.75),
+          speedKmh: Math.round(Math.abs(local.speed) * 3.1),
           powerUp: sim.heldPowerUp,
           driftPct: Math.min(100, Math.round((local.driftCharge / 0.7) * 100)),
+          nitroPct: Math.round(sim.nitroEnergy),
+          nitroActive: local.boostTimer > 0,
+          driftMeters: Math.round(sim.driftMeters),
+          nitroUsedCount: sim.nitroUsedCount,
+          steerVisual: local.steerVisual,
           eventBanner: sim.bannerText,
           wrongWay,
         });
@@ -2639,7 +3077,7 @@ export default function BuggyBlitzGame({
       {(phase === "COUNTDOWN" || phase === "PLAYING") && (
         <div
           ref={arenaRef}
-          className="fixed inset-0 z-50 w-screen h-[100dvh] bg-slate-950 overflow-hidden select-none touch-none"
+          className="fixed inset-0 z-[999] w-full h-[100dvh] max-h-[100dvh] bg-slate-950 overflow-hidden select-none touch-none"
         >
           {/* Isolated WebGL mount container filling 100% viewport */}
           <div ref={mountRef} className="w-full h-full" />
@@ -2647,22 +3085,22 @@ export default function BuggyBlitzGame({
           {/* Portrait Rotate Guidance Overlay for Phones */}
           {isPortraitPhone && !dismissRotatePrompt && (
             <div className="absolute inset-0 z-40 bg-slate-950/92 flex flex-col items-center justify-center p-6 text-center gap-5">
-              <div className="w-16 h-16 rounded-2xl bg-sky-500/15 border border-sky-400/40 text-sky-400 flex items-center justify-center">
+              <div className="w-16 h-16 rounded-2xl bg-purple-500/15 border border-purple-400/40 text-purple-300 flex items-center justify-center">
                 <Smartphone className="w-9 h-9 -rotate-90 animate-pulse" />
               </div>
               <div className="space-y-1.5 max-w-xs">
                 <h2 className="font-display font-bold text-xl text-white">
                   Rotate Phone to Landscape
                 </h2>
-                <p className="text-xs text-white/70 leading-relaxed">
-                  Tilt your phone sideways for the best full-screen racing view and wide thumb controls.
+                <p className="text-xs text-white/75 leading-relaxed">
+                  Hold your phone sideways for full-screen skyline racing and thumb controls.
                 </p>
               </div>
               <div className="flex flex-col gap-2.5 w-full max-w-xs">
                 <button
                   type="button"
                   onClick={() => void enterLandscapeFullscreen()}
-                  className="w-full py-3 rounded-xl bg-primary text-white font-display font-semibold text-sm flex items-center justify-center gap-2 active:scale-95 transition-transform"
+                  className="w-full py-3 rounded-xl bg-purple-600 text-white font-display font-semibold text-sm flex items-center justify-center gap-2 active:scale-95 transition-transform"
                 >
                   <Maximize2 className="w-4 h-4" />
                   <span>Full-Screen Landscape</span>
@@ -2678,267 +3116,375 @@ export default function BuggyBlitzGame({
             </div>
           )}
 
-          {/* Compact Top HUD Strip with safe-area padding (zero backdrop-blur over WebGL) */}
-          <div className="absolute top-[max(0.5rem,env(safe-area-inset-top))] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 flex items-start justify-between gap-2 pointer-events-none">
-            {/* Left Telemetry Cluster: POS, LAP, TIME, SPEED */}
-            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-              <div className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl bg-slate-950/82 border border-white/15 text-white">
-                <span className="block text-[9px] font-mono text-white/60 uppercase leading-none">Pos</span>
-                <span className="font-display font-extrabold text-base sm:text-xl tabular-nums leading-tight">
-                  {hudState.position}
-                  <span className="text-[10px] sm:text-xs text-white/55">/{hudState.totalRacers}</span>
+          {/* Pause Menu Overlay */}
+          {isPaused && (
+            <div className="absolute inset-0 z-40 bg-slate-950/80 flex items-center justify-center p-4">
+              <div className="w-full max-w-xs rounded-2xl border border-white/20 bg-[#121324] p-5 space-y-3 text-center shadow-2xl">
+                <h3 className="font-display font-extrabold italic text-2xl text-white tracking-wide">
+                  PAUSED
+                </h3>
+                <p className="text-[11px] font-mono text-white/60 uppercase">
+                  {activeTrackConfig.name}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setIsPaused(false)}
+                  className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-display font-bold text-sm flex items-center justify-center gap-2"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>Resume Race</span>
+                </button>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetLocalToTrack();
+                      setIsPaused(false);
+                    }}
+                    className="py-2 rounded-xl border border-white/15 bg-white/5 text-white/90 text-[11px] font-semibold flex flex-col items-center gap-1"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Reset</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCameraMode((prev) => (prev === "CHASE" ? "WIDE" : "CHASE"))}
+                    className="py-2 rounded-xl border border-white/15 bg-white/5 text-white/90 text-[11px] font-semibold flex flex-col items-center gap-1"
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>{cameraMode === "CHASE" ? "Wide" : "Chase"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleMute}
+                    className="py-2 rounded-xl border border-white/15 bg-white/5 text-white/90 text-[11px] font-semibold flex flex-col items-center gap-1"
+                  >
+                    {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    <span>{muted ? "Muted" : "Audio"}</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  className="w-full py-2 rounded-xl border border-white/15 bg-white/5 text-white/90 text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                  <span>{isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={leaveRoomToMenu}
+                  className="w-full py-2 rounded-xl border border-red-400/35 bg-red-950/60 text-red-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Exit to Menu</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ================= TOP HUD ROW (safe-area padded, zero backdrop-blur) ================= */}
+          <div className="absolute top-[max(0.5rem,env(safe-area-inset-top))] left-[max(0.65rem,env(safe-area-inset-left))] right-[max(0.65rem,env(safe-area-inset-right))] z-20 flex items-start justify-between gap-2 pointer-events-none">
+            {/* TOP-LEFT: Pause + POS/LAP Badge + Track Minimap */}
+            <div className="flex flex-col gap-1.5 items-start">
+              <div className="flex items-center gap-2 pointer-events-auto">
+                <button
+                  type="button"
+                  onClick={() => setIsPaused((p) => !p)}
+                  aria-label="Pause race"
+                  className="w-[40px] h-[40px] sm:w-[46px] sm:h-[46px] rounded-xl bg-black/55 border-2 border-white/45 text-white flex items-center justify-center active:scale-95 transition-transform"
+                >
+                  <Pause className="w-5 h-5 fill-current" />
+                </button>
+                <div className="px-2.5 py-1 rounded-lg bg-black/62 border border-white/15 text-white flex flex-col justify-center leading-tight min-w-[92px] sm:min-w-[116px]">
+                  <div className="flex items-center justify-between gap-2 italic">
+                    <span className="text-[10px] sm:text-xs font-bold tracking-wider text-white/80">
+                      POS.
+                    </span>
+                    <span className="text-sm sm:text-base font-black tabular-nums">
+                      <span className="text-purple-400">{hudState.position}</span>
+                      <span className="text-white/75"> / {hudState.totalRacers}</span>
+                    </span>
+                  </div>
+                  <div className="h-[1px] bg-white/15 my-0.5" />
+                  <div className="flex items-center justify-between gap-2 italic">
+                    <span className="text-[10px] sm:text-xs font-bold tracking-wider text-white/80">
+                      LAP.
+                    </span>
+                    <span className="text-sm sm:text-base font-black tabular-nums">
+                      <span className="text-white">{hudState.lap}</span>
+                      <span className="text-white/75"> / {TOTAL_LAPS}</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Clean Transparent Minimap directly below POS/LAP */}
+              <canvas
+                ref={minimapRef}
+                width={126}
+                height={94}
+                className="w-[88px] h-[66px] sm:w-[118px] sm:h-[88px] lg:w-[144px] lg:h-[108px] pointer-events-none"
+              />
+            </div>
+
+            {/* TOP-CENTER: Slim Horizontal Nitro / Turbo Progress Bar */}
+            <div className="hidden xs:flex sm:flex flex-col items-center pt-1 flex-1 max-w-[240px] sm:max-w-[320px] px-2">
+              <div className="w-full h-3 sm:h-3.5 rounded-full bg-black/50 border border-white/25 overflow-hidden p-[2px]">
+                <div
+                  className={`h-full rounded-full transition-all duration-75 ${
+                    hudState.nitroActive
+                      ? "bg-gradient-to-r from-cyan-400 via-sky-300 to-purple-400"
+                      : "bg-gradient-to-r from-purple-500 to-cyan-400"
+                  }`}
+                  style={{ width: `${hudState.nitroPct}%` }}
+                />
+              </div>
+              {(hudState.wrongWay || hudState.eventBanner) && (
+                <div
+                  className={`mt-2 px-4 py-1 rounded-full font-display font-extrabold italic text-[11px] sm:text-xs tracking-wide border ${
+                    hudState.wrongWay
+                      ? "bg-red-950/92 border-red-400 text-red-200"
+                      : "bg-black/78 border-cyan-400/70 text-cyan-200"
+                  }`}
+                >
+                  {hudState.wrongWay ? "WRONG WAY" : hudState.eventBanner}
+                </div>
+              )}
+            </div>
+
+            {/* TOP-RIGHT: Bold Italic KM/H + Purple Pill Timer + 3 Objectives */}
+            <div className="flex flex-col items-end gap-1 sm:gap-1.5">
+              <div className="flex items-start gap-1.5">
+                <span className="text-[10px] sm:text-xs font-extrabold italic tracking-wide text-white/90 pt-1">
+                  KM/H
+                </span>
+                <span className="font-display font-black italic text-[32px] sm:text-[46px] lg:text-[52px] text-white leading-[0.88] tracking-tight tabular-nums drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]">
+                  {hudState.speedKmh}
                 </span>
               </div>
 
-              <div className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl bg-slate-950/82 border border-white/15 text-white">
-                <span className="block text-[9px] font-mono text-white/60 uppercase leading-none">Lap</span>
-                <span className="font-display font-extrabold text-base sm:text-xl tabular-nums leading-tight">
-                  {hudState.lap}
-                  <span className="text-[10px] sm:text-xs text-white/55">/{TOTAL_LAPS}</span>
-                </span>
-              </div>
-
-              <div className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl bg-slate-950/82 border border-white/15 text-white">
-                <span className="block text-[9px] font-mono text-white/60 uppercase leading-none">Time</span>
-                <span className="font-mono font-bold text-xs sm:text-base tabular-nums leading-tight">
+              <div className="px-2.5 sm:px-3.5 py-0.5 sm:py-1 rounded-lg bg-[#7C2AE8] border border-purple-300/45 text-white flex items-center gap-1.5 shadow-md">
+                <span className="font-mono font-extrabold italic text-xs sm:text-sm tabular-nums tracking-wide">
                   {formatRaceMs(hudState.elapsedMs)}
                 </span>
               </div>
 
-              <div className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl bg-slate-950/82 border border-sky-400/30 text-white min-w-[74px] sm:min-w-[92px]">
-                <div className="flex items-baseline justify-between gap-1">
-                  <span className="font-mono font-extrabold text-sm sm:text-lg tabular-nums leading-none text-sky-300">
-                    {hudState.speedKmh}
-                  </span>
-                  <span className="text-[9px] font-mono text-white/60">KM/H</span>
+              {/* Compact Live Objectives List (matching screenshot!) */}
+              <div className="hidden sm:flex flex-col gap-1 items-end mt-0.5">
+                <div className="px-2 py-0.5 rounded bg-black/58 border border-white/10 text-white text-[10px] sm:text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap">
+                  <Star className="w-3 h-3 text-yellow-400 fill-yellow-400 shrink-0" />
+                  <span>Drift: {hudState.driftMeters}/200m</span>
+                  {hudState.driftMeters >= 200 && (
+                    <span className="w-3.5 h-3.5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[9px] font-black">
+                      ✓
+                    </span>
+                  )}
                 </div>
-                <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden mt-1">
-                  <div
-                    className={`h-full transition-all duration-75 ${
-                      hudState.speedKmh > 175
-                        ? "bg-yellow-400"
-                        : hudState.speedKmh > 125
-                        ? "bg-sky-400"
-                        : "bg-emerald-400"
-                    }`}
-                    style={{ width: `${Math.min(100, (hudState.speedKmh / 225) * 100)}%` }}
-                  />
+                <div className="px-2 py-0.5 rounded bg-black/58 border border-white/10 text-white text-[10px] sm:text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap">
+                  <Star className="w-3 h-3 text-yellow-400 fill-yellow-400 shrink-0" />
+                  <span>Nitro Usage: {Math.min(1, hudState.nitroUsedCount)}/1</span>
+                  {hudState.nitroUsedCount >= 1 && (
+                    <span className="w-3.5 h-3.5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[9px] font-black">
+                      ✓
+                    </span>
+                  )}
+                </div>
+                <div className="px-2 py-0.5 rounded bg-black/58 border border-white/10 text-white text-[10px] sm:text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap">
+                  <Star className="w-3 h-3 text-yellow-400 fill-yellow-400 shrink-0" />
+                  <span>Finish First</span>
+                  {hudState.position === 1 && (
+                    <span className="w-3.5 h-3.5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[9px] font-black">
+                      ✓
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
-
-            {/* Right Controls Toolbar + Item Box */}
-            <div className="flex items-center gap-1.5 pointer-events-auto">
-              {hudState.driftPct > 5 && (
-                <div className="px-2.5 py-1.5 rounded-xl bg-slate-950/85 border border-yellow-400/40 text-white pointer-events-none">
-                  <span className="block text-[9px] font-mono text-yellow-300 uppercase leading-none">
-                    Turbo
-                  </span>
-                  <div className="w-12 sm:w-16 h-2 rounded-full bg-white/20 overflow-hidden mt-1">
-                    <div
-                      className={`h-full transition-all duration-75 ${
-                        hudState.driftPct >= 95 ? "bg-sky-400" : "bg-yellow-400"
-                      }`}
-                      style={{ width: `${hudState.driftPct}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={activatePowerUp}
-                disabled={!hudState.powerUp}
-                className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-left transition-all ${
-                  hudState.powerUp
-                    ? "bg-slate-950/92 border-yellow-400 text-white cursor-pointer"
-                    : "bg-slate-950/75 border-white/15 text-white/50 cursor-default"
-                }`}
-              >
-                {hudState.powerUp === "SHIELD" && <Shield className="w-4 h-4 text-sky-400 shrink-0" />}
-                {hudState.powerUp === "ZAP" && <Zap className="w-4 h-4 text-purple-400 shrink-0" />}
-                {hudState.powerUp === "NITRO" && <Sparkles className="w-4 h-4 text-yellow-400 shrink-0" />}
-                <span className="font-display font-bold text-xs whitespace-nowrap">
-                  {hudState.powerUp ? POWERUP_META[hudState.powerUp].label : "No Item"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setCameraMode((prev) => (prev === "CHASE" ? "WIDE" : "CHASE"))}
-                aria-label="Toggle camera angle"
-                title="Camera [C]"
-                className="w-9 h-9 rounded-xl bg-slate-950/82 border border-white/20 text-white flex items-center justify-center active:scale-95"
-              >
-                <Camera className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={resetLocalToTrack}
-                aria-label="Reset buggy onto track"
-                title="Reset [R]"
-                className="w-9 h-9 rounded-xl bg-slate-950/82 border border-white/20 text-white flex items-center justify-center active:scale-95"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={toggleMute}
-                aria-label={muted ? "Unmute race audio" : "Mute race audio"}
-                className="w-9 h-9 rounded-xl bg-slate-950/82 border border-white/20 text-white flex items-center justify-center active:scale-95"
-              >
-                {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={toggleFullscreen}
-                aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-                className="w-9 h-9 rounded-xl bg-slate-950/82 border border-white/20 text-white flex items-center justify-center active:scale-95"
-              >
-                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={leaveRoomToMenu}
-                aria-label="Exit race"
-                className="w-9 h-9 rounded-xl bg-red-950/85 border border-red-400/40 text-red-200 flex items-center justify-center active:scale-95"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
           </div>
 
-          {/* Minimap tucked safely top-right BELOW icon strip so thumbs NEVER collide! */}
-          <canvas
-            ref={minimapRef}
-            width={136}
-            height={102}
-            className="absolute top-14 sm:top-16 right-[max(0.75rem,env(safe-area-inset-right))] lg:top-auto lg:bottom-4 lg:right-4 z-10 w-[108px] h-[82px] sm:w-[132px] sm:h-[98px] lg:w-[164px] lg:h-[124px] rounded-xl border border-white/20 pointer-events-none"
-          />
-
-          {/* Event Banner / Wrong Way Warning */}
+          {/* Mobile Compact Event Banner when center strip is tight */}
           {(hudState.wrongWay || hudState.eventBanner) && (
-            <div className="absolute top-16 sm:top-20 inset-x-0 z-20 flex justify-center pointer-events-none px-4">
+            <div className="sm:hidden absolute top-14 inset-x-0 z-20 flex justify-center pointer-events-none px-4">
               <div
-                className={`px-5 py-1.5 rounded-full font-display font-bold text-xs sm:text-sm tracking-wide border shadow-lg ${
+                className={`px-3.5 py-0.5 rounded-full font-display font-extrabold italic text-[10px] border ${
                   hudState.wrongWay
                     ? "bg-red-950/92 border-red-400 text-red-200"
-                    : "bg-slate-950/88 border-yellow-400/70 text-yellow-300"
+                    : "bg-black/78 border-cyan-400/70 text-cyan-200"
                 }`}
               >
-                {hudState.wrongWay ? "WRONG WAY — TURN AROUND" : hudState.eventBanner}
+                {hudState.wrongWay ? "WRONG WAY" : hudState.eventBanner}
               </div>
             </div>
           )}
 
           {/* Countdown Overlay */}
           {phase === "COUNTDOWN" && countdownVal !== null && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/30 pointer-events-none">
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/32 pointer-events-none">
               <div className="text-center">
-                <p className="text-xs font-mono uppercase tracking-[0.25em] text-white/90 mb-2">
+                <p className="text-xs font-mono uppercase tracking-[0.25em] text-white/90 mb-1">
                   {activeTrackConfig.name}
                 </p>
-                <span className="font-display font-extrabold text-8xl sm:text-9xl text-yellow-400 drop-shadow-lg tabular-nums">
+                <span className="font-display font-black italic text-8xl sm:text-9xl text-yellow-400 drop-shadow-lg tabular-nums">
                   {countdownVal}
                 </span>
               </div>
             </div>
           )}
 
-          {/* Disconnect warning banner during race */}
-          {roomError && isMultiplayerMode && (
-            <div className="absolute top-28 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-xl bg-coral/90 text-white text-xs font-medium shadow-lg pointer-events-none">
-              {roomError}
-            </div>
-          )}
-
-          {/* Authentic Mobile Landscape Arcade Racing Controls (multi-touch pointerId safe) */}
-          <div
-            className={`${
-              isTouchDevice ? "flex" : "flex lg:hidden"
-            } absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 items-end justify-between pointer-events-none select-none touch-none`}
-          >
-            {/* Left Thumb Zone: Wide Steering Arrows + Compact Brake/Reverse */}
-            <div className="flex items-end gap-2 sm:gap-2.5 pointer-events-auto">
+          {/* ================= BOTTOM CONTROLS (strictly inside viewport, zero cutoff!) ================= */}
+          <div className="absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-[max(0.65rem,env(safe-area-inset-left))] right-[max(0.65rem,env(safe-area-inset-right))] z-20 flex items-end justify-between pointer-events-none select-none touch-none">
+            {/* BOTTOM-LEFT: Stylized Rotating Steering Wheel flanked by < and > */}
+            <div className="relative flex items-center pointer-events-auto">
+              {/* Left Steering Paddle */}
               <button
                 type="button"
                 {...bindTouchKey("left")}
                 aria-label="Steer left"
-                className={`w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] rounded-2xl border-2 flex items-center justify-center transition-transform touch-none ${
+                className={`w-[clamp(44px,11vw,62px)] h-[clamp(52px,14vh,72px)] rounded-l-full border-2 border-r-0 flex items-center justify-center transition-colors touch-none ${
                   activeTouch.left
-                    ? "bg-primary border-sky-300 text-white scale-95 shadow-lg shadow-primary/40"
-                    : "bg-slate-950/70 border-white/30 text-white"
+                    ? "bg-purple-600/80 border-cyan-300 text-white"
+                    : "bg-black/48 border-white/35 text-white/90"
                 }`}
               >
-                <ChevronLeft className="w-10 h-10 stroke-[2.8]" />
+                <ChevronLeft className="w-7 h-7 sm:w-8 sm:h-8 stroke-[3]" />
               </button>
+
+              {/* Center Visual Steering Wheel Ring */}
+              <div
+                className="w-[clamp(74px,19vh,108px)] h-[clamp(74px,19vh,108px)] rounded-full border-[3px] border-white/45 bg-black/50 flex items-center justify-center -mx-2 z-10 pointer-events-none"
+                style={{
+                  transform: `rotate(${Math.round(hudState.steerVisual * 42)}deg)`,
+                  transition: "transform 60ms linear",
+                }}
+              >
+                <svg
+                  viewBox="0 0 100 100"
+                  className="w-[82%] h-[82%] text-white/80"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="50" cy="50" r="38" />
+                  <circle cx="50" cy="50" r="10" fill="currentColor" />
+                  <line x1="12" y1="45" x2="40" y2="50" />
+                  <line x1="88" y1="45" x2="60" y2="50" />
+                  <line x1="50" y1="60" x2="50" y2="88" />
+                </svg>
+              </div>
+
+              {/* Right Steering Paddle */}
               <button
                 type="button"
                 {...bindTouchKey("right")}
                 aria-label="Steer right"
-                className={`w-[68px] h-[68px] sm:w-[78px] sm:h-[78px] rounded-2xl border-2 flex items-center justify-center transition-transform touch-none ${
+                className={`w-[clamp(44px,11vw,62px)] h-[clamp(52px,14vh,72px)] rounded-r-full border-2 border-l-0 flex items-center justify-center transition-colors touch-none ${
                   activeTouch.right
-                    ? "bg-primary border-sky-300 text-white scale-95 shadow-lg shadow-primary/40"
-                    : "bg-slate-950/70 border-white/30 text-white"
+                    ? "bg-purple-600/80 border-cyan-300 text-white"
+                    : "bg-black/48 border-white/35 text-white/90"
                 }`}
               >
-                <ChevronRight className="w-10 h-10 stroke-[2.8]" />
-              </button>
-              <button
-                type="button"
-                {...bindTouchKey("down")}
-                aria-label="Brake or reverse"
-                className={`w-14 h-12 sm:w-16 sm:h-14 rounded-2xl border-2 font-display font-extrabold text-[10px] sm:text-xs uppercase tracking-wide flex items-center justify-center transition-transform touch-none ${
-                  activeTouch.down
-                    ? "bg-red-600 border-red-300 text-white scale-95"
-                    : "bg-slate-950/70 border-red-400/50 text-red-200"
-                }`}
-              >
-                Brake
+                <ChevronRight className="w-7 h-7 sm:w-8 sm:h-8 stroke-[3]" />
               </button>
             </div>
 
-            {/* Right Thumb Zone: Item / Nitro + Drift + Big Accelerator Gas Pedal */}
-            <div className="flex items-end gap-2 sm:gap-2.5 pointer-events-auto">
-              {hudState.powerUp && (
+            {/* BOTTOM-RIGHT: Glowing Cyan NITRO Circle stacked above BRAKE & ACCELERATE */}
+            <div className="flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-auto">
+              <div className="flex items-center gap-2">
+                {/* Optional Held Power-Up Item Badge */}
+                {hudState.powerUp && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      activatePowerUp();
+                    }}
+                    aria-label="Use power up item"
+                    className="h-[clamp(46px,12vh,58px)] px-3 rounded-2xl bg-purple-600/90 border-2 border-yellow-300 text-white font-display font-extrabold text-[10px] uppercase flex items-center gap-1.5 shadow-lg active:scale-95 touch-none"
+                  >
+                    {hudState.powerUp === "SHIELD" ? (
+                      <Shield className="w-4 h-4 text-cyan-200" />
+                    ) : hudState.powerUp === "ZAP" ? (
+                      <Zap className="w-4 h-4 text-yellow-300" />
+                    ) : (
+                      <Sparkles className="w-4 h-4 text-yellow-300" />
+                    )}
+                    <span>{hudState.powerUp}</span>
+                  </button>
+                )}
+
+                {/* Glowing Cyan Circular NITRO Button */}
                 <button
                   type="button"
                   onPointerDown={(e) => {
                     e.preventDefault();
-                    activatePowerUp();
+                    triggerNitroBoost();
                   }}
-                  aria-label="Use power up item"
-                  className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl bg-coral border-2 border-yellow-300 text-white font-display font-extrabold text-[10px] uppercase flex flex-col items-center justify-center gap-0.5 shadow-lg shadow-coral/40 active:scale-95 touch-none"
+                  aria-label="Activate Nitro boost"
+                  className={`relative w-[clamp(62px,17vh,88px)] h-[clamp(62px,17vh,88px)] rounded-full border-[3px] flex flex-col items-center justify-center transition-transform active:scale-90 touch-none ${
+                    hudState.nitroPct >= 22
+                      ? "bg-[#0EA5E9]/75 border-cyan-200 text-white shadow-[0_0_24px_rgba(56,189,248,0.85)]"
+                      : "bg-slate-900/60 border-white/25 text-white/45"
+                  }`}
                 >
-                  <Flame className="w-5 h-5" />
-                  <span>{hudState.powerUp}</span>
+                  <Flame className="w-[clamp(20px,5.5vh,30px)] h-[clamp(20px,5.5vh,30px)] fill-current text-white" />
+                  <span className="font-display font-black italic text-[9px] sm:text-[11px] tracking-wider leading-none mt-0.5">
+                    NITRO
+                  </span>
                 </button>
-              )}
-              <button
-                type="button"
-                {...bindTouchKey("drift")}
-                aria-label="Drift and charge turbo"
-                className={`w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl border-2 font-display font-extrabold text-[11px] uppercase tracking-wide flex items-center justify-center transition-transform touch-none ${
-                  activeTouch.drift
-                    ? "bg-yellow-300 border-white text-slate-950 scale-95 shadow-lg shadow-yellow-400/50"
-                    : "bg-yellow-400/88 border-yellow-200 text-slate-950"
-                }`}
-              >
-                Drift
-              </button>
-              <button
-                type="button"
-                {...bindTouchKey("up")}
-                aria-label="Accelerate gas pedal"
-                className={`w-[72px] h-[94px] sm:w-[82px] sm:h-[108px] rounded-2xl border-2 font-display font-extrabold text-sm uppercase tracking-wider flex flex-col items-center justify-center gap-1 transition-transform touch-none ${
-                  activeTouch.up
-                    ? "bg-emerald-400 border-white text-slate-950 scale-95 shadow-lg shadow-emerald-400/50"
-                    : "bg-emerald-500/88 border-emerald-200 text-slate-950"
-                }`}
-              >
-                <Zap className="w-6 h-6 fill-current" />
-                <span>Gas</span>
-              </button>
+              </div>
+
+              {/* Pedals Row: BRAKE (left) & ACCELERATE (right) */}
+              <div className="flex items-end gap-2 sm:gap-2.5">
+                <button
+                  type="button"
+                  {...bindTouchKey("down")}
+                  aria-label="Brake or reverse"
+                  className={`w-[clamp(56px,14vw,76px)] h-[clamp(52px,14vh,72px)] rounded-2xl border-2 flex flex-col items-center justify-center gap-0.5 transition-colors touch-none ${
+                    activeTouch.down
+                      ? "bg-red-600/85 border-red-200 text-white"
+                      : "bg-black/48 border-white/40 text-white/90"
+                  }`}
+                >
+                  <span className="flex flex-col gap-[3px]">
+                    <span className="w-6 h-[3px] rounded-full bg-current" />
+                    <span className="w-6 h-[3px] rounded-full bg-current" />
+                    <span className="w-6 h-[3px] rounded-full bg-current" />
+                  </span>
+                  <span className="font-display font-extrabold text-[8px] sm:text-[10px] tracking-wider uppercase mt-0.5">
+                    BRAKE
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  {...bindTouchKey("up")}
+                  aria-label="Accelerate"
+                  className={`w-[clamp(66px,16vw,88px)] h-[clamp(64px,18vh,92px)] rounded-2xl border-2 flex flex-col items-center justify-center gap-0.5 transition-colors touch-none ${
+                    activeTouch.up
+                      ? "bg-cyan-500/85 border-white text-slate-950"
+                      : "bg-black/48 border-white/45 text-white"
+                  }`}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="w-7 h-7 sm:w-9 sm:h-9"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <polyline points="6 11 12 5 18 11" />
+                    <polyline points="6 18 12 12 18 18" />
+                  </svg>
+                  <span className="font-display font-extrabold text-[8px] sm:text-[10px] tracking-wide uppercase">
+                    ACCELERATE
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

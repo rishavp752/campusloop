@@ -1,6 +1,6 @@
-# CAMPUSLOOP — Product Development Roadmap
+# Hive — Product Development Roadmap
 
-This document outlines the phased feature rollout for CAMPUSLOOP across subsequent development cycles.
+This document outlines the phased feature rollout for Hive across subsequent development cycles.
 
 ---
 
@@ -51,6 +51,6 @@ This document outlines the phased feature rollout for CAMPUSLOOP across subseque
 ## 🚀 Phase 4: Multi-Campus Growth
 
 - [ ] **Inter-College Architecture**: Expansion to neighboring engineering institutes (Jadavpur, KGEC, HIT).
-- [ ] **College-Specific Scopes**: Subdomain or tenant routing (`aec.campusloop.in`, etc.).
+- [ ] **College-Specific Scopes**: Subdomain or tenant routing (`aec.hivecampus.app`, etc.).
 - [ ] **Inter-College Leaderboards & Hackathon Challenges**: Cross-campus engineering competitions.
 - [ ] **Campus Ambassador Delegation**: Trusted senior students empowered to generate batch-specific invitation links.

@@ -5,7 +5,7 @@ import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-const outDir = "c:\\Users\\dell\\Desktop\\campusX\\screenshots";
+const outDir = "c:\\Users\\dell\\Desktop\\hive\\screenshots";
 const artDir = "C:\\Users\\dell\\.gemini\\antigravity\\brain\\77e3b193-0bba-44e2-98f7-48eb77e65af8\\screenshots";
 
 if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
@@ -76,7 +76,7 @@ async function runCapture() {
 
     // Set auth cookie
     await send("Network.setCookie", {
-      name: "campusloop_session",
+      name: "hive_session",
       value: sessionToken,
       domain: "localhost",
       path: "/",
@@ -144,7 +144,7 @@ async function runCapture() {
 
       // Set cookie for theme
       await send("Network.setCookie", {
-        name: "campusloop_theme",
+        name: "hive_theme",
         value: task.theme,
         domain: "localhost",
         path: "/",
@@ -160,7 +160,7 @@ async function runCapture() {
       await send("Runtime.evaluate", {
         expression: `
           try {
-            localStorage.setItem('campusloop-theme', '${task.theme}');
+            localStorage.setItem('hive-theme', '${task.theme}');
             if ('${task.theme}' === 'dark') {
               document.documentElement.classList.add('dark');
             } else {

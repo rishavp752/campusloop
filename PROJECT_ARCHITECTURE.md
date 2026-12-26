@@ -1,6 +1,6 @@
-# CAMPUSLOOP — Project Architecture & Engineering Design
+# Hive — Project Architecture & Engineering Design
 
-This document details the architectural principles, component structure, security boundaries, and data flows of the CAMPUSLOOP platform.
+This document details the architectural principles, component structure, security boundaries, and data flows of the Hive platform.
 
 ---
 
@@ -37,7 +37,7 @@ This document details the architectural principles, component structure, securit
 ## 2. Directory Structure
 
 ```
-campusX/
+hive/
 ├── prisma/
 │   ├── schema.prisma         # Full relational database schema
 │   └── dev.db                # Persistent local SQLite database
@@ -121,7 +121,7 @@ To migrate from local SQLite to a production PostgreSQL database:
    ```
 2. Update `.env`:
    ```env
-   DATABASE_URL="postgresql://user:password@host:5432/campusloop?sslmode=require"
+   DATABASE_URL="postgresql://user:password@host:5432/hive?sslmode=require"
    ```
 3. Run Prisma migration:
    ```bash

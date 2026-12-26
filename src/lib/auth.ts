@@ -3,7 +3,7 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { prisma } from "@/lib/db";
 
-const SESSION_COOKIE_NAME = "campusloop_session";
+const SESSION_COOKIE_NAME = "hive_session";
 const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
 
 // In-memory throttle so lastSeenAt writes at most once every 60 seconds per user

@@ -249,13 +249,13 @@ export default function SettingsPage() {
               <input
                 type="text"
                 maxLength={100}
-                list="campusloop-colleges"
+                list="hive-colleges"
                 value={formData.college}
                 onChange={(e) => setFormData({ ...formData, college: e.target.value })}
                 placeholder="Enter your college or university name"
                 className="w-full bg-input-bg border border-input-border text-input-text placeholder:text-input-placeholder rounded-[14px] px-4 py-2.5 text-sm focus:outline-none focus:border-input-border-focus focus:ring-2 focus:ring-primary/25 transition-all"
               />
-              <datalist id="campusloop-colleges">
+              <datalist id="hive-colleges">
                 {siteConfig.college.featuredColleges.map((col) => (
                   <option key={col} value={col} />
                 ))}

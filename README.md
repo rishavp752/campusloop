@@ -1,127 +1,79 @@
-# 🟢 CAMPUSLOOP — College Social Hub
+# Hive — College Social Network & Arcade
 
-> *"Your campus. Your people. Your world."*
+> *"Every campus. Your people. Honest conversation."*
 
-A production-quality, Gen-Z-focused social networking platform built for **Asansol Engineering College (AEC)** students. 
+A fast, student-focused social network built for college communities across campuses.
 
-**CAMPUSLOOP** merges social discovery, Green/Red Flag peer recognition, anonymous student discussions & polls, secret admirer appreciation, and 1-on-1 private messaging into a responsive dark-mode web application.
-
----
-
-## ⚡ Core Features
-
-- **🛡️ Public Discovery & Verified Access**:
-  - Open web visibility: anyone can browse public profiles, leaderboards, and discussions.
-  - Interaction gating: only verified AEC students with single-use invitation codes can register, vote, send tokens, or post.
-  - No email, phone number, Google, or third-party social tracking.
-- **🚩 Green Flag / Red Flag Reputation**:
-  - One active vote per user on any student's profile.
-  - Interactive Green Flag (+like) and Red Flag (+dislike) voting.
-  - Users can switch or remove (unvote) flags at any time.
-  - Real-time rating status (e.g. *Campus Icon ⭐*, *Green Flag Energy ✨*).
-  - 100% private voter identities — voter lists are never exposed publicly.
-- **💕 Secret Admirer Tokens**:
-  - Send an anonymous admiration token to a student.
-  - Recipient only sees their admirer count increment (e.g. *"12 people secretly admire this student"*).
-  - Sender identity is never revealed in UI, notifications, or public APIs.
-- **🎭 Anonymous Campus Discussions & Polls**:
-  - 100% anonymous author identity visible to other students.
-  - Interactive polls with 2–4 options, expiration dates, and real-time voting percentages.
-  - Emoji reaction bar (🔥, 😂, 💀, ❤️, 👀).
-  - Comment thread displaying commenter's public profile identity.
-  - Internal audit attribution securely stored on server exclusively for severe safety investigations.
-- **💬 Mutual Connections & Private Messaging**:
-  - Send connection requests from student profiles.
-  - Private 1-on-1 chats unlocked **only** after mutual request acceptance.
-  - Real database message persistence with unread counters, timestamps, and blocking.
-- **🏆 Positive Leaderboard**:
-  - Ranks students by Green Flag counts with Green percentage tie-breaking.
-  - Minimum 2-vote threshold to guarantee fair statistical rating.
-  - Zero Red Flag or "most disliked" ranking policy.
-  - Filterable by All Time, This Month, This Week, and individual AEC departments.
-- **🔐 Recovery Key Authentication**:
-  - Custom Argon2/Scrypt password hashing with unique random salt.
-  - One-time master Recovery Key (`LOOP-XXXX-XXXX-XXXX-XXXX`) generated on sign-up for account recovery without phone/email.
-  - HTTP-only, SameSite=Lax, Secure session cookies.
-- **🛡️ Administrator & Moderation Portal (`/admin`)**:
-  - Server-side role-based access control (`role === 'ADMIN'`).
-  - Batch AEC single-use invitation code generation and revocation.
-  - Student account verification and suspension.
-  - Moderation queue for handling community-reported posts and comments.
-  - Immutable audit logging of all moderation actions.
+**Hive** combines peer discovery, Green/Red Flag reputation voting, anonymous campus discussions & polls, secret admirer tokens, private groups, real-time 1-on-1 messaging, and **Buggy Blitz 3D** — a full-screen arcade racing game with live multiplayer rooms.
 
 ---
 
-## 🛠️ Tech Stack
+## Core Features
 
-- **Framework**: Next.js 14 (App Router)
-- **Frontend**: React 18, TypeScript, Tailwind CSS, Lucide Icons, Canvas Confetti
-- **ORM & Database**: Prisma ORM with persistent SQLite (`prisma/dev.db`)
-- **Authentication**: Custom scrypt password hashing, SHA-256 session tokens, HTTP-only cookies
-- **Testing**: Automated test suite (`scripts/test-runner.mjs`) verifying 17 end-to-end user journeys
+- **Public Discovery & Student Accounts**:
+  - Browse public student profiles, leaderboards, and campus discussions on the web.
+  - Register to vote, post, join groups, send secret admirer tokens, and chat privately.
+- **Green Flag / Red Flag Reputation**:
+  - One active vote per user on any student's profile with instant switching and unvoting.
+  - Voter identities remain completely private.
+- **Secret Admirer Tokens**:
+  - Send anonymous appreciation tokens to students without revealing your identity.
+- **Anonymous Campus Discussions & Polls**:
+  - Post anonymously with 2–4 option polls, expiration timers, emoji reactions, and comment threads.
+- **Mutual Connections, Groups & Direct Messages**:
+  - Accept mutual connection requests to unlock 1-on-1 private chat (Telegram-style mobile overlay).
+  - Create private group chats with invite management and admin controls.
+- **Positive Leaderboard**:
+  - Ranks students by Green Flags and positive rating percentage across departments and timeframes.
+- **Buggy Blitz 3D (On-Demand Racing)**:
+  - Loaded strictly on `/race` so the rest of the app stays blazing fast.
+  - Behind-the-car 3D chase camera, 5 grand circuits including **Skyline Sunset Highway**, nitro boosts, drifting, power-ups, AI bots, mobile landscape HUD, and live multiplayer rooms (WebSocket + automatic HTTP sync fallback).
+- **Recovery Key Authentication**:
+  - Salted `crypto.scrypt` password hashing, SHA-256 session tokens, HTTP-only cookies, and one-time master Recovery Keys.
+- **Admin & Moderation Portal (`/admin`)**:
+  - Role-based access control, invite code management, report moderation queue, and audit logging.
 
 ---
 
-## 🚀 Quick Start (Local Development)
+## Tech Stack
 
-### 1. Prerequisites
-- Node.js v18+ or v20+ LTS
+- **Framework**: Next.js 14 (App Router) + Custom HTTP/WebSocket Server (`server.ts`)
+- **Frontend**: React 18, TypeScript, Tailwind CSS, Lucide Icons, Three.js
+- **Database**: Prisma ORM (SQLite local development `prisma/dev.db`, PostgreSQL production schema)
+- **Realtime**: `ws` WebSocket server at `/ws/race` with HTTP API fallback at `/api/race`
 
-### 2. Install Dependencies
+---
+
+## Quick Start
+
 ```bash
 npm install
-```
-
-### 3. Database Setup & Migrations
-```bash
 npx prisma db push
-```
-
-### 4. Seed Fictional Demo Data
-```bash
 npm run db:seed
+npm run dev
 ```
 
-### 5. Start Development Server
+For production:
+
 ```bash
-npm run dev
-# Or production build:
 npm run build && npm run start
 ```
-Open **[http://localhost:3000](http://localhost:3000)** in your browser.
+
+Open **http://localhost:3000** in your browser.
 
 ---
 
-## 🧪 Demo Credentials
+## Scripts
 
-### 1. Administrator Account
-- **Username**: `admin_aec`
-- **Password**: `AdminSecurePassword2026!`
-- **Role**: `ADMIN` (Access to `/admin` dashboard)
-
-### 2. Student Demo Account
-- **Username**: `rohit_aec`
-- **Password**: `StudentPassword2026!`
-- **Profile**: [http://localhost:3000/u/rohit_aec](http://localhost:3000/u/rohit_aec)
-
-### 3. Active Registration Invite Codes
-- `AEC-TEST-2026` (Pre-seeded test code)
-- `AEC-CS-BATCH26`
-- `AEC-ECE-FEST26`
-- `AEC-IT-CODERS1`
+- `npm run dev` — Start development server (Next.js + `/ws/race` WebSocket server)
+- `npm run build` — Prepare Prisma and build Next.js production bundle
+- `npm run start` — Start production server
+- `npm run db:push` — Sync Prisma schema to database
+- `npm run db:seed` — Seed demo student & admin accounts
+- `node scripts/test-runner.mjs` — Run automated API integration tests
 
 ---
 
-## 📋 Running Automated Tests
+## Disclaimer
 
-Run the test suite verifying 17 core user journeys (registration, invite code validation, self-voting prevention, flag voting, unvoting, secret admirer tokens, anonymous posts, polls, comments, recovery key reset, and admin capabilities):
-
-```bash
-node scripts/test-runner.mjs
-```
-
----
-
-## ⚖️ Disclaimer
-
-*CAMPUSLOOP is independently operated and built by and for students. It is not an official Asansol Engineering College service and does not claim official affiliation or use the college trademark.*
+*Hive is independently operated by and for college students across campuses. It is not affiliated with any specific university administration.*

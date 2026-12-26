@@ -37,7 +37,7 @@ function RacePageContent() {
 
   const roomCode = searchParams.get("room");
   const defaultName =
-    user?.profile?.displayName || user?.username || "CampusRacer";
+    user?.profile?.displayName || user?.username || "HiveRacer";
 
   return (
     <BuggyBlitzGame

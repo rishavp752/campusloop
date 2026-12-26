@@ -3,7 +3,7 @@ import assert from "assert";
 const BASE_URL = "http://localhost:3000";
 
 async function runTests() {
-  console.log("🧪 STARTING COMPREHENSIVE AUTOMATED TEST SUITE FOR CAMPUSLOOP...\n");
+  console.log("🧪 STARTING COMPREHENSIVE AUTOMATED TEST SUITE FOR HIVE...\n");
 
   let testPassed = 0;
   let testFailed = 0;

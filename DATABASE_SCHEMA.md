@@ -1,4 +1,4 @@
-# CAMPUSLOOP — Database Schema Specification
+# Hive — Database Schema Specification
 
 This document details the relational database schema implemented with Prisma ORM in `prisma/schema.prisma`.
 

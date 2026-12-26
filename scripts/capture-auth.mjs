@@ -2,7 +2,7 @@ import { spawn } from "child_process";
 import fs from "fs";
 
 const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-const outDir = "c:\\Users\\dell\\Desktop\\campusX\\screenshots";
+const outDir = "c:\\Users\\dell\\Desktop\\hive\\screenshots";
 const artDir = "C:\\Users\\dell\\.gemini\\antigravity\\brain\\77e3b193-0bba-44e2-98f7-48eb77e65af8\\screenshots";
 
 async function captureWithCookie(url, cookieValue, filename) {
@@ -48,7 +48,7 @@ async function captureWithCookie(url, cookieValue, filename) {
 
     await send("Network.enable");
     await send("Network.setCookie", {
-      name: "campusloop_session",
+      name: "hive_session",
       value: cookieValue,
       domain: "localhost",
       path: "/",

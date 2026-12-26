@@ -79,7 +79,7 @@ model UserProfile {
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   displayName    String
   bio            String?
-  college        String   @default("CampusLoop Member")
+  college        String   @default("Hive Member")
   department     String   @default("Computer Science & Engineering")
   academicYear   String   @default("3rd Year")
   interests      String   @default("[]") // JSON string array

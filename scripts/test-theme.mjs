@@ -58,7 +58,7 @@ async function inspect() {
     await send("Runtime.enable");
 
     await send("Network.setCookie", {
-      name: "campusloop_session",
+      name: "hive_session",
       value: rawToken,
       domain: "localhost",
       path: "/",
@@ -66,7 +66,7 @@ async function inspect() {
     });
 
     await send("Network.setCookie", {
-      name: "campusloop_theme",
+      name: "hive_theme",
       value: "dark",
       domain: "localhost",
       path: "/",

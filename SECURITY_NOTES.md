@@ -1,13 +1,13 @@
-# CAMPUSLOOP — Security & Privacy Architecture
+# Hive — Security & Privacy Architecture
 
-This document outlines the threat model, authentication mechanisms, cryptographic protections, and data minimization practices implemented in CAMPUSLOOP.
+This document outlines the threat model, authentication mechanisms, cryptographic protections, and data minimization practices implemented in Hive.
 
 ---
 
 ## 1. Authentication & Credential Storage
 
 ### No Third-Party Tracking
-CAMPUSLOOP does not rely on OAuth providers (Google, Facebook, Apple) or telecom SMS OTP gateways. Students authenticate using platform-specific credentials.
+Hive does not rely on OAuth providers (Google, Facebook, Apple) or telecom SMS OTP gateways. Students authenticate using platform-specific credentials.
 
 ### Password Hashing
 - **Algorithm**: Node.js `crypto.scrypt`
