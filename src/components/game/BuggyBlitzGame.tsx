@@ -1148,7 +1148,7 @@ export default function BuggyBlitzGame({
             const r = msg.room as RoomState;
             roomRef.current = r;
             setRoomState(r);
-            if (!pendingSetupRef.current || phaseRef.current === "LOBBY") {
+            if (!pendingSetupRef.current || phaseRef.current === "LOBBY" || phaseRef.current === "GAME_OVER") {
               pendingSetupRef.current = buildPendingSetup(r);
             }
           }
@@ -1574,7 +1574,7 @@ export default function BuggyBlitzGame({
       wsRef.current.send(JSON.stringify({ type: "race:start" }));
       if (startFallbackTimerRef.current) clearTimeout(startFallbackTimerRef.current);
       startFallbackTimerRef.current = setTimeout(() => {
-        if (phaseRef.current === "LOBBY") triggerHttpStart();
+        if (phaseRef.current === "LOBBY" || phaseRef.current === "GAME_OVER") triggerHttpStart();
       }, 450);
     } else {
       triggerHttpStart();
@@ -3802,17 +3802,26 @@ export default function BuggyBlitzGame({
           <div className="flex flex-col sm:flex-row gap-3 pt-2">
             {isMultiplayerMode ? (
               isHost ? (
-                <button
-                  type="button"
-                  onClick={returnToMultiplayerLobby}
-                  className="flex-1 py-3 rounded-xl bg-primary text-on-primary font-display font-semibold text-sm hover:bg-primary-hover transition-colors flex items-center justify-center gap-2"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Back to Room Lobby (Rematch)</span>
-                </button>
+                <div className="flex-1 flex flex-col sm:flex-row gap-2.5">
+                  <button
+                    type="button"
+                    onClick={startMultiplayerRace}
+                    className="flex-1 py-3 rounded-xl bg-primary text-on-primary font-display font-semibold text-sm hover:bg-primary-hover transition-colors flex items-center justify-center gap-2"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Instant Rematch</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={returnToMultiplayerLobby}
+                    className="flex-1 py-3 rounded-xl border border-border bg-soft text-sm font-semibold text-text hover:border-primary transition-colors flex items-center justify-center gap-2"
+                  >
+                    <span>Room Lobby</span>
+                  </button>
+                </div>
               ) : (
                 <div className="flex-1 py-3 px-4 rounded-xl bg-soft text-center text-xs font-medium text-muted">
-                  Waiting for Host to return room to lobby...
+                  Room open hai{roomState?.code ? ` (${roomState.code})` : ""} — Host ke rematch start karne ka wait…
                 </div>
               )
             ) : (

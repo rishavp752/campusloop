@@ -36,6 +36,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 @keyframes glow{to{box-shadow:0 0 26px 8px #fbbf24}}
 #keys{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:2;display:none;pointer-events:none;
  padding:5px 12px;border-radius:999px;background:#0008;border:1px solid #ffffff26;font-size:11px;font-weight:700;letter-spacing:.2px;color:#fffd;white-space:nowrap}
+#conn{position:fixed;left:50%;top:calc(52px + env(safe-area-inset-top));transform:translateX(-50%);z-index:8;display:none;pointer-events:none;
+ padding:4px 12px;border-radius:999px;background:#b91c1ce6;border:1px solid #fecaca88;font-size:12px;font-weight:800;color:#fff}
+#conn.on{display:block}
 @media (hover:hover) and (pointer:fine) and (min-width:768px){
  #pad button{opacity:.62}
  #pad button:hover{opacity:.95}
@@ -46,6 +49,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <body>
 <canvas id="cv"></canvas>
 <div id="pad"></div>
+<div id="conn">Reconnecting…</div>
 <div id="keys">A / D Chalna · W Jump · J Punch · K Kick · L Block · Shift Dash · U Special · I Ultimate</div>
 
 <div class="screen on" id="home"><div class="box">
@@ -72,8 +76,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <div class="screen" id="over"><div class="box">
   <h1 id="winner"></h1>
   <p class="sub" id="stats"></p>
-  <button id="again">🔁 BADLA LO!</button>
-  <p class="sub" id="wait">Host rematch shuru karega…</p>
+  <button id="again">🔁 BADLA LO! (REMATCH)</button>
+  <button class="alt" id="toLobby">🏠 Room Lobby (Hero badlo)</button>
+  <p class="sub" id="wait">Host rematch shuru karega — room open rahega!</p>
   <button class="ghost leave">← Bahar jao</button>
 </div></div>
 
@@ -81,7 +86,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 "use strict";
 const $=id=>document.getElementById(id);
 const clean=s=>String(s||"").replace(/[<>&"']/g,"").trim().slice(0,10)||"Yodha";
-const API="/api/game-room", W=1100, FLOOR=0, G=.88;
+const W=1100, FLOOR=0, G=.88;
 const HEROES=[
  {n:"AGNI",c:"#fb923c",d:"Aag ka gola",spd:6.1,pow:1,u:"SURYA PRALAY"},
  {n:"TOOFAN",c:"#22d3ee",d:"Tez jhapatta",spd:7.4,pow:.9,u:"MAHA CHAKRAVAT"},
@@ -110,11 +115,18 @@ function tone(f,d,type="square",vol=.07,slide=0){
 }
 const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
 
-/* ---------- menu + fast Hive room relay ---------- */
-let isHost=false,me=0,code="",clientId="",solo=false,myHero=0,foe=null;
-let game=null,view=null,viewAt=0,held=0,matchId=0,lastMatchId=0,lastEvId=0,lastSeq=0,inSeq=0;
-let pollT=null,syncBusy=false,pendingSnap=null,pendingPress=0,pendingReset=false,roomActive=false,failStreak=0;
-let abortCtl=null,pendingFoeChime=false,lastPushAt=0;
+/* ---------- menu + real-time Hive WebSocket relay (/ws/arcade) ---------- */
+const GAME_ID="maha-dangal";
+let isHost=false,me=0,code="",solo=false,myHero=0,foe=null,roomActive=false;
+let game=null,view=null,viewAt=0,held=0,matchId=0,lastMatchId=0,lastPushAt=0;
+let ws=null,wsOpen=false,reconnT=null,reconnTries=0,pingT=null,pendingAction=null,wantClose=false;
+let clientId="";
+try{
+  clientId=sessionStorage.getItem("md_cid")||"";
+  if(!clientId){clientId="md_"+Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);sessionStorage.setItem("md_cid",clientId)}
+}catch(e){
+  clientId="md_"+Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
+}
 
 function show(id){
   document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id===id));
@@ -123,218 +135,203 @@ function show(id){
 }
 const say=t=>$("msg").textContent=t;
 const busy=b=>["create","joinBtn","solo"].forEach(i=>$(i).disabled=b);
+const setConn=on=>$("conn").classList.toggle("on",Boolean(on));
 const myName=()=>{const n=clean($("name").value);try{localStorage.setItem("md-name",n)}catch(e){}return n};
 function clearInputs(){
   held=0;
   for(const k in B) B[k].classList.remove("down");
   if(isHost&&game&&game.f[0]) game.f[0].held=0;
-  else if(roomActive&&!solo&&!isHost) pushGuestInput(0,0);
+  else if(roomActive&&!solo&&!isHost) wsSend({t:"in",h:0,p:0});
 }
 HEROES.forEach((h,i)=>{
   const b=document.createElement("button");b.style.color=h.c;b.innerHTML=`${h.n}<small>${h.d}</small>`;
   b.onclick=()=>{
     myHero=i;tone(300+i*90,.1);
     [...$("heroes").children].forEach((c,j)=>c.classList.toggle("sel",i===j));
-    if(roomActive&&!solo) lobbyUI();
+    if(roomActive&&!solo){wsSend({t:"profile",name:myName(),hero:myHero});lobbyUI()}
   };
   $("heroes").appendChild(b);
 });
 $("heroes").children[0].classList.add("sel");
 
-function stopRelay(notifyServer){
-  clearTimeout(pollT);pollT=null;
-  if(abortCtl){try{abortCtl.abort()}catch(e){}abortCtl=null}
-  const prevCode=code,prevCid=clientId;
-  roomActive=false;syncBusy=false;pendingSnap=null;pendingPress=0;pendingReset=false;failStreak=0;
-  if(notifyServer&&prevCode&&prevCid){
-    const payload=JSON.stringify({action:"leave",code:prevCode,clientId:prevCid});
-    try{
-      if(navigator.sendBeacon){
-        navigator.sendBeacon(API,new Blob([payload],{type:"application/json"}));
-      }else{
-        fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},body:payload,keepalive:true}).catch(()=>{});
-      }
-    }catch(e){}
+function wsUrl(){
+  const proto=location.protocol==="https:"?"wss://":"ws://";
+  return proto+location.host+"/ws/arcade";
+}
+function wsSend(obj){
+  if(ws&&ws.readyState===WebSocket.OPEN){
+    try{ws.send(JSON.stringify(obj));return true}catch(e){return false}
+  }
+  return false;
+}
+function closeSocket(explicitLeave){
+  clearTimeout(reconnT);reconnT=null;
+  clearInterval(pingT);pingT=null;
+  pendingAction=null;
+  setConn(false);
+  const s=ws;ws=null;wsOpen=false;wantClose=true;
+  if(s){
+    if(explicitLeave&&s.readyState===WebSocket.OPEN){
+      try{s.send(JSON.stringify({t:"leave"}))}catch(e){}
+    }
+    try{s.close()}catch(e){}
+  }
+}
+function ensureSocket(onReady){
+  if(ws&&ws.readyState===WebSocket.OPEN){if(onReady) onReady();return}
+  if(onReady) pendingAction=onReady;
+  if(ws&&ws.readyState===WebSocket.CONNECTING) return;
+  wantClose=false;
+  let sock;
+  try{sock=new WebSocket(wsUrl())}catch(e){busy(false);say("Server se connect nahi hua.");return}
+  ws=sock;
+  sock.onopen=()=>{
+    if(ws!==sock) return;
+    wsOpen=true;reconnTries=0;setConn(false);
+    clearInterval(pingT);
+    pingT=setInterval(()=>wsSend({t:"ping"}),8000);
+    if(roomActive&&code){
+      wsSend({t:"hello",game:GAME_ID,clientId,code});
+    }else if(pendingAction){
+      const fn=pendingAction;pendingAction=null;fn();
+    }else{
+      wsSend({t:"hello",game:GAME_ID,clientId});
+    }
+  };
+  sock.onmessage=ev=>{
+    if(ws!==sock) return;
+    let m;try{m=JSON.parse(ev.data)}catch(e){return}
+    if(m) onServerMsg(m);
+  };
+  sock.onerror=()=>{/* onclose handles retry */};
+  sock.onclose=()=>{
+    if(ws!==sock) return;
+    ws=null;wsOpen=false;
+    clearInterval(pingT);pingT=null;
+    clearInputs();
+    if(wantClose) return;
+    if(roomActive&&!solo&&code){
+      setConn(true);
+      const delay=Math.min(1800,350+reconnTries*350);
+      reconnTries++;
+      clearTimeout(reconnT);
+      reconnT=setTimeout(()=>ensureSocket(),delay);
+    }else if(pendingAction){
+      busy(false);pendingAction=null;
+      say("Connection error, dobara try karo.");
+    }
+  };
+}
+
+function applyLobbyMembers(members){
+  if(!Array.isArray(members)) return;
+  const opp=members.find(m=>m&&m.id!==me);
+  if(opp){
+    const hadFoe=Boolean(foe);
+    foe={n:clean(opp.name),h:(opp.hero|0)&3,online:opp.online!==false};
+    if(!hadFoe&&isHost) tone(700,.2,"sine",.15);
+  }else{
+    foe=null;
+  }
+  if(!game&&(!view||view.phase==="over")&&$("lobby").classList.contains("on")) lobbyUI();
+  else if(isHost&&!foe&&!view) lobbyUI();
+}
+
+function onServerMsg(m){
+  const t=m.t;
+  if(t==="welcome"||t==="pong") return;
+  if(t==="err"){
+    busy(false);say(m.msg||"Error aaya, dobara try karo.");
+    if(!roomActive){closeSocket(false)}
+    return;
+  }
+  if(t==="closed"){
+    reset(m.msg||"Room band ho gaya.",true);
+    return;
+  }
+  if(t==="created"){
+    isHost=true;solo=false;me=Number(m.slot)||0;code=String(m.code||"");
+    if(m.clientId) clientId=m.clientId;
+    roomActive=true;foe=null;game=null;view=null;lastMatchId=0;
+    busy(false);say("");show("lobby");
+    applyLobbyMembers(m.members);lobbyUI();
+    return;
+  }
+  if(t==="joined"||t==="rejoined"){
+    isHost=Boolean(m.isHost);solo=false;me=Number(m.slot)||0;code=String(m.code||code);
+    if(m.clientId) clientId=m.clientId;
+    roomActive=true;setConn(false);busy(false);say("");
+    applyLobbyMembers(m.members);
+    if(m.state&&Array.isArray(m.state.f)&&m.state.f.length>=2){
+      onState(m.state);
+    }else if(!game&&!view){
+      show("lobby");lobbyUI();
+    }
+    return;
+  }
+  if(t==="host_changed"){
+    isHost=Boolean(m.isHost);
+    if(typeof m.slot==="number") me=m.slot;
+    game=null;view=null;frame.pos=null;poses.length=0;lastMatchId=0;
+    applyLobbyMembers(m.members);show("lobby");lobbyUI();
+    return;
+  }
+  if(t==="lobby"){
+    applyLobbyMembers(m.members);
+    if(!game&&!isHost&&m.status==="lobby"&&view&&view.phase==="over"){
+      view=null;frame.pos=null;poses.length=0;show("lobby");lobbyUI();
+    }
+    return;
+  }
+  if(t==="peer_left"){
+    foe=null;game=null;view=null;frame.pos=null;poses.length=0;
+    show("lobby");lobbyUI();
+    return;
+  }
+  if(t==="in"&&isHost&&game&&game.f[1]){
+    const f=game.f[1];
+    f.held=(m.h|0)&7;
+    f.press|=(m.p|0)&~7;
+    return;
+  }
+  if(t==="s"&&!isHost&&m.s){
+    onState(m.s);
   }
 }
 
 function reset(msg,skipNotify){
-  stopRelay(!skipNotify&&!solo&&Boolean(code&&clientId));
-  isHost=false;solo=false;me=0;code="";clientId="";
-  game=null;view=null;foe=null;held=0;lastEvId=0;lastSeq=0;inSeq=0;lastMatchId=0;
-  frame.pos=null;poses=[];parts=[];texts=[];rings=[];ghosts=[];
+  const hadRoom=!skipNotify&&!solo&&Boolean(roomActive&&code);
+  roomActive=false;isHost=false;solo=false;me=0;code="";
+  closeSocket(hadRoom);
+  game=null;view=null;foe=null;held=0;lastMatchId=0;
+  frame.pos=null;poses.length=0;parts.length=0;texts.length=0;rings.length=0;ghosts.length=0;
   clearInputs();
   busy(false);show("home");say(msg||"");
 }
 
 function lobbyUI(){
   $("code").textContent=code;
-  const tag=(n,h)=>`<span style="color:${HEROES[(h|0)&3].c}">${clean(n)} (${HEROES[(h|0)&3].n})</span>`;
-  const a=isHost?{n:myName(),h:myHero}:foe, b=isHost?foe:{n:myName(),h:myHero};
-  $("vs").innerHTML=(a?tag(a.n,a.h):"…")+"<br>VS<br>"+(b?tag(b.n,b.h):"Dost ka wait…");
+  const tag=(n,h,off)=>`<span style="color:${HEROES[(h|0)&3].c}">${clean(n)} (${HEROES[(h|0)&3].n})${off?" · reconnecting…":""}</span>`;
+  const a=isHost?{n:myName(),h:myHero,online:true}:foe, b=isHost?foe:{n:myName(),h:myHero,online:true};
+  $("vs").innerHTML=(a?tag(a.n,a.h,a.online===false):"…")+"<br>VS<br>"+(b?tag(b.n,b.h,b.online===false):"Dost ka wait…");
   $("start").style.display=isHost?"":"none";$("start").disabled=!foe;
 }
 
-async function apiPost(body){
-  const ctl=new AbortController();
-  abortCtl=ctl;
-  const t=setTimeout(()=>ctl.abort(),6000);
-  try{
-    const res=await fetch(API,{
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      cache:"no-store",
-      body:JSON.stringify(body),
-      signal:ctl.signal
-    });
-    const data=await res.json().catch(()=>({ok:false,error:"Server response error."}));
-    return {status:res.status,data};
-  }finally{
-    clearTimeout(t);
-    if(abortCtl===ctl) abortCtl=null;
-  }
-}
-
-function scheduleNext(ms){
-  clearTimeout(pollT);
-  if(!roomActive||solo) return;
-  pollT=setTimeout(()=>{if(isHost) hostSyncNow();else guestSyncNow()},ms);
-}
-
-async function hostSyncNow(){
-  if(!roomActive||solo||!isHost||syncBusy) return;
-  syncBusy=true;
-  const snap=pendingSnap;pendingSnap=null;
-  const doReset=pendingReset;pendingReset=false;
-  const body={action:"hostSync",code,clientId};
-  if(!game){body.name=myName();body.hero=myHero}
-  if(doReset) body.resetFight=true;
-  if(snap) body.state=snap;
-  try{
-    const {status,data}=await apiPost(body);
-    if(!roomActive||!isHost) return;
-    if(!data.ok){
-      if(data.closed||status===404){reset(data.error||"Room band ho gaya.",true);return}
-      failStreak++;
-    }else{
-      failStreak=0;
-      const hadFoe=Boolean(foe);
-      if(data.connected&&data.foe){
-        const changed=!foe||foe.n!==data.foe.n||foe.h!==data.foe.h;
-        foe={n:clean(data.foe.n),h:(data.foe.h|0)&3};
-        if(!hadFoe){pendingFoeChime=true;tone(700,.2,"sine",.15)}
-        if(!game&&(!view||view.phase==="over")&&changed) lobbyUI();
-      }else if(hadFoe){
-        foe=null;game=null;view=null;pendingSnap=null;frame.pos=null;poses=[];
-        show("lobby");lobbyUI();
-      }
-      if(game&&data.guestInput){
-        const f=game.f[1];
-        f.held=data.guestInput.h&7;
-        f.press|=data.guestInput.p&~7;
-      }
-    }
-  }catch(e){
-    failStreak++;
-    if(snap&&!pendingSnap) pendingSnap=snap;
-    if(doReset) pendingReset=true;
-  }finally{
-    syncBusy=false;
-  }
-  if(failStreak>10){reset("Network toot gaya. Dobara try karo.",true);return}
-  scheduleNext(game||pendingSnap?42:280);
-}
-
-async function guestSyncNow(immediateHold,immediatePress){
-  if(!roomActive||solo||isHost) return;
-  if(immediatePress) pendingPress|=immediatePress;
-  if(syncBusy) return;
-  syncBusy=true;
-  const h=immediateHold!==undefined?immediateHold:(held&7);
-  const p=pendingPress;pendingPress=0;
-  inSeq++;
-  const body={action:"guestSync",code,clientId,h,p,inSeq,lastEvId};
-  if(!view||view.phase==="over"){body.name=myName();body.hero=myHero}
-  try{
-    const {status,data}=await apiPost(body);
-    if(!roomActive||isHost) return;
-    if(!data.ok){
-      if(data.closed||status===404||status===403){reset(data.error||"Host chala gaya, room band ho gaya.",true);return}
-      failStreak++;
-      if(p) pendingPress|=p;
-    }else{
-      failStreak=0;
-      if(data.host){
-        const changed=!foe||foe.n!==data.host.n||foe.h!==data.host.h;
-        foe={n:clean(data.host.n),h:(data.host.h|0)&3};
-        if((!view||view.phase==="over")&&changed&&$("lobby").classList.contains("on")) lobbyUI();
-      }
-      if(typeof data.lastEvId==="number"&&data.lastEvId>lastEvId) lastEvId=data.lastEvId;
-      if(data.state){
-        const evs=Array.isArray(data.events)?data.events:[];
-        const seq=Number(data.stateSeq)||0;
-        if(seq!==lastSeq||evs.length>0){
-          lastSeq=seq;
-          onState({...data.state,ev:evs});
-        }
-      }else if(data.status==="lobby"&&view){
-        view=null;frame.pos=null;poses=[];show("lobby");lobbyUI();
-      }
-    }
-  }catch(e){
-    failStreak++;
-    if(p) pendingPress|=p;
-  }finally{
-    syncBusy=false;
-  }
-  if(failStreak>10){reset("Host se connection toot gaya.",true);return}
-  scheduleNext(pendingPress?16:view&&view.phase!=="over"?42:280);
-}
-
-function pushGuestInput(hold,press){
-  if(!roomActive||solo||isHost) return;
-  if(press) pendingPress|=press;
-  if(!syncBusy){clearTimeout(pollT);guestSyncNow(hold,0)}
-}
-
-async function createRoom(){
+function createRoom(){
   busy(true);say("Akhaada tayyar ho raha hai…");
-  try{
-    const {data}=await apiPost({action:"create",name:myName(),hero:myHero});
-    if(!data.ok){busy(false);return say(data.error||"Room nahi bana. Dobara try karo.")}
-    isHost=true;solo=false;me=0;code=data.code;clientId=data.clientId;
-    foe=null;game=null;view=null;roomActive=true;failStreak=0;
-    busy(false);say("");show("lobby");lobbyUI();
-    scheduleNext(260);
-  }catch(e){
-    busy(false);say("Room nahi bana. Internet check karo.");
-  }
+  ensureSocket(()=>{
+    wsSend({t:"create",game:GAME_ID,clientId,name:myName(),hero:myHero});
+  });
 }
 
-async function joinRoom(){
+function joinRoom(){
   const want=$("join").value.trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
   if(want.length!==4) return say("4 letter ka room code daalo.");
   busy(true);say("Dushman dhundh rahe hain…");
-  try{
-    const {data}=await apiPost({action:"join",code:want,name:myName(),hero:myHero});
-    if(!data.ok){busy(false);return say(data.error||"Ye room nahi mila. Code check karo.")}
-    isHost=false;solo=false;me=1;code=data.code;clientId=data.clientId;
-    foe=data.foe?{n:clean(data.foe.n),h:(data.foe.h|0)&3}:null;
-    lastEvId=Number(data.lastEvId)||0;lastSeq=0;inSeq=0;lastMatchId=0;
-    game=null;view=null;roomActive=true;failStreak=0;
-    busy(false);say("");show("lobby");lobbyUI();
-    scheduleNext(260);
-  }catch(e){
-    busy(false);say("Connection error, dobara try karo.");
-  }
+  ensureSocket(()=>{
+    wsSend({t:"join",game:GAME_ID,code:want,clientId,name:myName(),hero:myHero});
+  });
 }
-
-addEventListener("pagehide",()=>{
-  if(!solo&&roomActive&&code&&clientId){
-    const payload=JSON.stringify({action:"leave",code,clientId});
-    try{navigator.sendBeacon&&navigator.sendBeacon(API,new Blob([payload],{type:"application/json"}))}catch(e){}
-  }
-});
 
 /* ---------- fight engine (runs on host only) ---------- */
 function fighter(i,name,h){return{i,name,h,wins:0,hits:0,maxCombo:0,en:0}}
@@ -346,7 +343,7 @@ function newRound(){
 }
 function snapshotOf(g){
   return{t:"s",matchId:g.matchId,phase:g.phase,pt:g.pt,round:g.round,time:Math.ceil(g.time/60),freeze:g.freeze,shots:g.shots,orbs:g.orbs,ev:g.ev,
-    f:g.f.map(f=>({i:f.i,name:f.name,h:f.h,x:f.x,y:f.y,vx:f.vx,face:f.face,hp:f.hp,en:f.en,guard:f.guard,st:f.st,t:f.t,inv:f.inv,combo:f.combo,wins:f.wins,hits:f.hits,max:f.maxCombo}))};
+    f:g.f.map(f=>({i:f.i,name:f.name,h:f.h,x:Math.round(f.x*10)/10,y:Math.round(f.y*10)/10,vx:Math.round(f.vx*10)/10,face:f.face,hp:Math.round(f.hp*10)/10,en:Math.round(f.en*10)/10,guard:Math.round(f.guard),st:f.st,t:f.t,inv:f.inv,combo:f.combo,wins:f.wins,hits:f.hits,max:f.maxCombo}))};
 }
 function startFight(){
   if(!isHost||!foe) return;
@@ -355,7 +352,7 @@ function startFight(){
   clearInputs();newRound();
   const s=snapshotOf(game);
   game.ev=[];
-  if(!solo&&roomActive){pendingReset=true;pendingSnap=s;if(!syncBusy){clearTimeout(pollT);hostSyncNow()}}
+  if(!solo&&roomActive){lastPushAt=performance.now();wsSend({t:"s",s})}
   onState(s);
 }
 const set=(f,st)=>{f.st=st;f.t=0;f.done=false};
@@ -485,7 +482,7 @@ function tick(){
     if(o.k) f.en=Math.min(100,f.en+50);else f.hp=Math.min(100,f.hp+18);
     ev("orb",{x:o.x,y:o.y,o:o.k});return false;
   });
-  if(g.phase==="fight"&&--g.time<=0) endRound(p.hp===q.hp?null:p.hp>q.hp?p:q);
+  // No timeout draw: fight only ends when someone wins by K.O.!
 }
 /* ---------- effects (zero-alloc, capped for locked 60fps) ---------- */
 let parts=[],texts=[],rings=[],shake=0,flash=0,banner="",bannerT=0,bannerFs=64,cam={x:550,s:1},ghosts=[],poses=[];
@@ -496,19 +493,38 @@ function spark(x,y,c,n,v=9){
   for(let i=0;i<count;i++){const a=Math.random()*6.283,s=2+Math.random()*v;parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,l:1,c})}
 }
 function onState(s){
+  if(!s||!Array.isArray(s.f)||s.f.length<2) return;
+  const evList=Array.isArray(s.ev)?s.ev:[];
+  if(!Array.isArray(s.shots)) s.shots=[];
+  if(!Array.isArray(s.orbs)) s.orbs=[];
+  for(let i=0;i<2;i++){
+    const f=s.f[i];
+    if(!f) return;
+    f.h=(f.h|0)&3;
+    f.x=Number.isFinite(+f.x)?+f.x:(i?750:350);
+    f.y=Number.isFinite(+f.y)?+f.y:FLOOR;
+    f.vx=Number.isFinite(+f.vx)?+f.vx:0;
+    f.face=f.face<0?-1:1;
+    f.hp=Number.isFinite(+f.hp)?Math.max(0,Math.min(100,+f.hp)):100;
+    f.en=Number.isFinite(+f.en)?Math.max(0,Math.min(100,+f.en)):0;
+    f.guard=Number.isFinite(+f.guard)?+f.guard:100;
+    f.wins=Number.isFinite(+f.wins)?+f.wins:0;
+    f.hits=Number.isFinite(+f.hits)?+f.hits:0;
+    f.max=Number.isFinite(+f.max)?+f.max:0;
+  }
   const first=!view;
   const freshMatch=Boolean(s.matchId&&s.matchId!==lastMatchId);
-  if(first||freshMatch||view.phase==="over"&&s.phase!=="over"){
+  if(first||freshMatch||(view.phase==="over"&&s.phase!=="over")){
     show(null);parts.length=0;texts.length=0;rings.length=0;ghosts.length=0;poses.length=0;frame.pos=null;held=0;
     for(const k in B) B[k].classList.remove("down");
     if(s.matchId) lastMatchId=s.matchId;
   }
   const was=first||freshMatch?null:view;view=s;viewAt=performance.now();
   if(s.phase==="intro"&&(!was||was.phase!=="intro"||was.round!==s.round)){shout("ROUND "+s.round,1.1);tone(200,.35,"sawtooth",.1,200)}
-  for(const e of s.ev){
+  for(const e of evList){
     if(e.k==="go"){shout("LADO!",.7);tone(600,.28,"square",.1,300)}
     if(e.k==="hit"){
-      const c=HEROES[s.f[e.a].h].c;spark(e.x,e.y,c,e.b?16:8);spark(e.x,e.y,"#fff",4,5);
+      const att=s.f[e.a]||s.f[0];const c=HEROES[att.h].c;spark(e.x,e.y,c,e.b?16:8);spark(e.x,e.y,"#fff",4,5);
       if(rings.length<8) rings.push({x:e.x,y:e.y,l:1,c:"#fff",r:e.b?70:40});
       texts.push({x:e.x,y:e.y-20,t:"-"+e.d,c:"#fde047",l:.8,s:e.b?34:24});
       if(e.c>=3){texts=texts.filter(t=>t.k!==e.a);texts.push({k:e.a,x:e.x,y:e.y-70,t:e.c+" HIT COMBO!",c,l:1,s:28})}
@@ -517,9 +533,9 @@ function onState(s){
     if(e.k==="block"){spark(e.x,e.y,"#93c5fd",5,5);tone(320,.06,"square",.08)}
     if(e.k==="parry"){flash=.45;if(rings.length<8) rings.push({x:e.x,y:e.y,l:1,c:"#fde047",r:120});texts.push({x:e.x,y:e.y-50,t:"PARRY!",c:"#fde047",l:1.1,s:38});tone(900,.28,"triangle",.2,700)}
     if(e.k==="break"){texts.push({x:e.x,y:e.y-40,t:"GUARD TOOTA!",c:"#f87171",l:1.2,s:30});shake=16;tone(90,.35,"square",.15,-40)}
-    if(e.k==="cast"){if(rings.length<8) rings.push({x:e.x,y:e.y,l:1,c:HEROES[s.f[e.a].h].c,r:80});tone(250,.22,"sawtooth",.09,500)}
+    if(e.k==="cast"){const att=s.f[e.a]||s.f[0];if(rings.length<8) rings.push({x:e.x,y:e.y,l:1,c:HEROES[att.h].c,r:80});tone(250,.22,"sawtooth",.09,500)}
     if(e.k==="zap"){spark(e.x,e.y,"#c084fc",14);tone(1200,.12,"square",.08,-900)}
-    if(e.k==="ulti"){const h=HEROES[s.f[e.a].h];shout(h.u+"!",1.2);flash=.7;tone(80,1,"sawtooth",.18,600);buzz([50,40,180])}
+    if(e.k==="ulti"){const att=s.f[e.a]||s.f[0];const h=HEROES[att.h];shout(h.u+"!",1.2);flash=.7;tone(80,1,"sawtooth",.18,600);buzz([50,40,180])}
     if(e.k==="dash"||e.k==="jump"){spark(e.x,e.y,"#ffffff",4,4);tone(e.k==="dash"?500:350,.08,"sine",.07,250)}
     if(e.k==="thud"){spark(e.x,-5,"#d6d3d1",10,6);shake=Math.max(shake,8);tone(70,.18,"sine",.2)}
     if(e.k==="orb"){spark(e.x,e.y,e.o?"#38bdf8":"#4ade80",16);texts.push({x:e.x,y:e.y,t:e.o?"+ENERGY":"+HEALTH",c:"#fff",l:1,s:26});tone(700,.22,"sine",.15,500)}
@@ -532,7 +548,9 @@ function onState(s){
     const w=isDraw?-1:(s.f[0].wins>s.f[1].wins?0:1);
     $("winner").textContent=isDraw?"MATCH DRAW!":w===me?"TUM JEET GAYE!":s.f[w].name+" JEETA!";
     $("stats").innerHTML=s.f.map(f=>`<b style="color:${HEROES[f.h].c}">${clean(f.name)}</b>: ${+f.wins} round, ${+f.hits} vaar, best combo ${+f.max}`).join("<br>");
-    $("again").style.display=isHost?"":"none";$("wait").style.display=isHost?"none":"";
+    $("again").style.display=isHost?"":"none";
+    $("toLobby").style.display=isHost&&!solo?"":"none";
+    $("wait").style.display=isHost?"none":"";
     setTimeout(()=>{if(view&&view.phase==="over") show("over")},900);
     const msg={type:"mahadangal:result",won:!isDraw&&w===me,isDraw,bestCombo:(s.f[me]&&s.f[me].max)||0,players:s.f.map(f=>({name:f.name,rounds:f.wins,bestCombo:f.max}))};
     try{
@@ -546,16 +564,18 @@ function onState(s){
 const cv=$("cv"),c=cv.getContext("2d",{alpha:false});
 let VW=0,VH=0,last=performance.now(),skyGrad=null,groundGrad=null,lastGy=-1;
 function buildGrads(gy){
+  const safeGy=Math.max(10,gy);
+  const safeH=Math.max(safeGy+10,VH);
   lastGy=gy;
-  skyGrad=c.createLinearGradient(0,0,0,gy);
+  skyGrad=c.createLinearGradient(0,0,0,safeGy);
   skyGrad.addColorStop(0,"#12061f");skyGrad.addColorStop(.6,"#5b1247");skyGrad.addColorStop(1,"#f97316");
-  groundGrad=c.createLinearGradient(0,gy,0,VH);
+  groundGrad=c.createLinearGradient(0,safeGy,0,safeH);
   groundGrad.addColorStop(0,"#4c1d3d");groundGrad.addColorStop(1,"#0d0414");
 }
 function resize(){
   const vv=window.visualViewport;
-  VW=Math.round(vv?vv.width:innerWidth);
-  VH=Math.round(vv?vv.height:innerHeight);
+  VW=Math.max(1,Math.round(vv?vv.width:innerWidth||360));
+  VH=Math.max(1,Math.round(vv?vv.height:innerHeight||640));
   const d=Math.min(VW<768?1.25:1.5,devicePixelRatio||1);
   cv.width=Math.max(1,Math.round(VW*d));cv.height=Math.max(1,Math.round(VH*d));
   c.setTransform(d,0,0,d,0,0);
@@ -658,7 +678,8 @@ function hud(s,now){
     c.fillText((i===me?"▶ ":"")+f.name+" · "+h.n+(f.hp<=25&&f.hp>0?" 😡RAGE":""),i?VW-8:8,top+50);
     for(let k=0;k<2;k++) disc(i?VW-14-k*20:14+k*20,top+66,7,k<f.wins?"#fde047":"#ffffff33");
   }
-  c.textAlign="center";c.font="900 28px system-ui";c.fillStyle=s.time<=10?"#f87171":"#fff";c.fillText(s.time,VW/2,top+22);
+  c.textAlign="center";c.font="900 20px system-ui";c.fillStyle="#fde047";c.fillText("R"+s.round,VW/2,top+19);
+  c.font="800 10px system-ui";c.fillStyle="#ffffffbb";c.fillText("K.O.",VW/2,top+32);
 }
 function stepHost(now){
   const g=game;if(!g||!isHost) return;
@@ -668,27 +689,26 @@ function stepHost(now){
   if(!stepped) return;
   const s=snapshotOf(g);
   g.ev=[];
-  if(!solo&&roomActive&&(now-lastPushAt>=40||s.ev.length>0||s.phase==="over")){
+  if(!solo&&roomActive&&(now-lastPushAt>=32||s.ev.length>0||s.phase==="over")){
     lastPushAt=now;
-    if(pendingSnap&&pendingSnap.ev&&pendingSnap.ev.length){
-      s.ev=[...pendingSnap.ev,...s.ev];
-    }
-    pendingSnap=s;
-    if(!syncBusy){clearTimeout(pollT);hostSyncNow()}
+    wsSend({t:"s",s});
   }
   onState(s);
   if(g.phase==="over") game=null;
 }
 function frame(now){
   requestAnimationFrame(frame);
+  try{
   const dt=Math.min(.05,Math.max(.001,(now-last)/1000));last=now;
   if(isHost&&game) stepHost(now);
-  const portrait=VH>VW, gy=VH*(portrait?.56:.72);
+  const portrait=VH>VW, gy=Math.max(40,VH*(portrait?.56:.72));
   if(!view){scenery(now,gy);return}
   const s=view,[a,b]=s.f;
-  const extraT=!isHost&&s.phase==="fight"?Math.min(.06,(now-viewAt)/1000)*60:0;
-  const span=Math.max(portrait?470:760,Math.abs(a.x-b.x)+200), ts=Math.min(VW/span,VH/480);
+  const extraT=!isHost&&s.phase==="fight"?Math.min(.05,(now-viewAt)/1000)*60:0;
+  const span=Math.max(portrait?470:760,Math.abs(a.x-b.x)+200), ts=Math.max(.2,Math.min(VW/span,VH/480));
   const k=1-Math.exp(-10*dt);cam.s+=(ts-cam.s)*k;cam.x+=((a.x+b.x)*.5-cam.x)*k;
+  if(!Number.isFinite(cam.x)) cam.x=550;
+  if(!Number.isFinite(cam.s)||cam.s<=0) cam.s=1;
   scenery(now,gy);
   shake*=Math.exp(-10*dt);
   c.save();
@@ -703,7 +723,7 @@ function frame(now){
   for(let i=0;i<2;i++){
     const f=s.f[i],h=HEROES[f.h];
     const tx=Math.max(30,Math.min(W-30,f.x+f.vx*extraT)), ty=f.y;
-    if(!posArr[i]||Math.abs(posArr[i][0]-tx)>160) posArr[i]=[tx,ty];
+    if(!posArr[i]||!Number.isFinite(posArr[i][0])||Math.abs(posArr[i][0]-tx)>160) posArr[i]=[tx,ty];
     const m=isHost?1-Math.exp(-50*dt):1-Math.exp(-32*dt);
     posArr[i][0]+=(tx-posArr[i][0])*m;posArr[i][1]+=(ty-posArr[i][1])*m;
     const x=posArr[i][0],y=posArr[i][1];
@@ -729,7 +749,7 @@ function frame(now){
     if(g.l<=0) ghosts.splice(i,1);else figure(g.x,g.y,g.face,g.P,g.c,g.l,now,true);
   }
   for(const p of s.shots){
-    const col=HEROES[s.f[p.o].h].c;
+    const col=HEROES[(s.f[p.o]&&s.f[p.o].h)||0].c;
     if(p.k===2){c.fillStyle=col;c.beginPath();c.moveTo(p.x-30,0);c.lineTo(p.x-8,-52);c.lineTo(p.x,-20);c.lineTo(p.x+12,-44);c.lineTo(p.x+30,0);c.fill()}
     else{c.globalAlpha=.28;disc(p.x,p.y,33,col);c.globalAlpha=1;disc(p.x,p.y,22+Math.sin(now/40)*4,col);disc(p.x,p.y,11,"#fff");if(Math.random()<.4) spark(p.x-p.vx*2,p.y,col,1,3)}
   }
@@ -761,8 +781,9 @@ function frame(now){
     c.font=`italic 900 ${bannerFs}px system-ui`;
     c.lineWidth=10;c.strokeStyle="#450a0a";c.strokeText(banner,0,0);c.fillStyle="#fde047";c.fillText(banner,0,0);c.restore();
   }
-  const mine=s.f[me];
+  const mine=s.f[me]||s.f[0];
   if(B.spec){B.spec.classList.toggle("cold",mine.en<35);B.ulti.classList.toggle("ready",mine.en>=100);B.ulti.classList.toggle("cold",mine.en<100)}
+  }catch(err){try{c.restore()}catch(e){}}
 }
 requestAnimationFrame(frame);
 
@@ -772,7 +793,7 @@ function input(bit,down){
   held=down?held|bit:held&~bit;
   const hold=held&7, press=down&&bit>4?bit:0;
   if(isHost){if(game){const f=game.f[0];f.held=hold;f.press|=press}}
-  else pushGuestInput(hold,press);
+  else wsSend({t:"in",h:hold,p:press});
 }
 const B={};
 // name, icon, side, column, row
@@ -802,9 +823,14 @@ $("name").addEventListener("keydown",e=>{if(e.key==="Enter") e.target.blur()});
 $("join").addEventListener("keydown",e=>{if(e.key==="Enter"){e.target.blur();tone(400,.1);joinRoom()}});
 $("create").onclick=()=>{tone(400,.1);createRoom()};
 $("joinBtn").onclick=()=>{tone(400,.1);joinRoom()};
-$("solo").onclick=()=>{stopRelay(false);isHost=true;solo=true;me=0;foe={n:"Bot",h:(myHero+1+(Math.random()*3|0))%4};view=null;startFight()};
+$("solo").onclick=()=>{roomActive=false;closeSocket(false);isHost=true;solo=true;me=0;foe={n:"Bot",h:(myHero+1+(Math.random()*3|0))%4};view=null;lastMatchId=0;startFight()};
 $("start").onclick=startFight;
 $("again").onclick=startFight;
+$("toLobby").onclick=()=>{
+  game=null;view=null;frame.pos=null;poses.length=0;clearInputs();
+  if(!solo&&roomActive&&isHost) wsSend({t:"lobby"});
+  show("lobby");lobbyUI();
+};
 document.querySelectorAll(".leave").forEach(e=>e.onclick=()=>reset());
 $("share").onclick=async()=>{
   const shareBtn=$("share");

@@ -113,9 +113,9 @@ export const VALID_RACE_BUGGIES: RaceBuggyId[] = ["sunburst", "cobalt", "coral",
 export const VALID_ATTACK_EVENTS = ["OIL", "BOMB", "ZAP"] as const;
 export const MAX_RACE_ROOMS = 250;
 export const MAX_ROOM_PLAYERS = 6;
-const EMPTY_ROOM_TTL_MS = 3 * 60_000;
-const IDLE_ROOM_TTL_MS = 45 * 60_000;
-const DISCONNECT_GRACE_MS = 25_000;
+const EMPTY_ROOM_TTL_MS = 5 * 60_000;
+const IDLE_ROOM_TTL_MS = 60 * 60_000;
+const DISCONNECT_GRACE_MS = 10 * 60_000;
 
 export interface RaceRoomBroadcastHooks {
   onRoomChanged?: (room: RaceRoom, payload: Record<string, unknown>, excludeId?: string) => void;
@@ -363,7 +363,7 @@ export function joinRaceRoom(params: {
     return { room };
   }
 
-  if (room.status !== "LOBBY") {
+  if (room.status !== "LOBBY" && room.status !== "FINISHED") {
     return { error: "This race has already started. Wait for the host to return to lobby." };
   }
 
@@ -619,11 +619,12 @@ export function cleanupStaleRooms() {
   rooms.forEach((room, code) => {
     // Drop players who disconnected past the grace period
     const stalePlayers: string[] = [];
+    let anyOnline = false;
     room.players.forEach((p, pid) => {
       const wsExpired = p.disconnectedAt !== null && now - p.disconnectedAt > DISCONNECT_GRACE_MS;
-      const httpExpired = p.disconnectedAt === null && now - p.lastSeenAt > 120_000;
-      if (room.status === "LOBBY" && wsExpired) stalePlayers.push(pid);
-      else if (room.status !== "LOBBY" && (wsExpired || httpExpired)) stalePlayers.push(pid);
+      const httpExpired = p.disconnectedAt === null && now - p.lastSeenAt > DISCONNECT_GRACE_MS;
+      if (wsExpired || httpExpired) stalePlayers.push(pid);
+      else if (p.disconnectedAt === null) anyOnline = true;
     });
     for (const pid of stalePlayers) {
       room.players.delete(pid);
@@ -642,9 +643,10 @@ export function cleanupStaleRooms() {
       emitRoomPayload(room, { type: "room:state", room: serializeRaceRoom(room) });
     }
 
-    const emptyTooLong = room.players.size === 0 && now - room.createdAt > EMPTY_ROOM_TTL_MS;
-    const idleTooLong = now - room.lastActivityAt > IDLE_ROOM_TTL_MS;
-    if (room.players.size === 0 || emptyTooLong || idleTooLong) {
+    const emptyNow = room.players.size === 0;
+    const emptyTooLong = emptyNow && now - room.createdAt > EMPTY_ROOM_TTL_MS;
+    const idleTooLong = !anyOnline && now - room.lastActivityAt > IDLE_ROOM_TTL_MS;
+    if (emptyNow || emptyTooLong || idleTooLong) {
       if (room.countdownTimer) clearInterval(room.countdownTimer);
       rooms.delete(code);
     }

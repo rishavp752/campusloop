@@ -23,6 +23,7 @@ import {
   serializeRaceRoom,
   startRoomCountdown,
 } from "./src/lib/race-room-store";
+import { createArcadeWebSocketServer } from "./src/lib/arcade-ws-relay";
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = "0.0.0.0";
@@ -117,6 +118,7 @@ app.prepare().then(() => {
   });
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16384 });
+  const arcadeWss = createArcadeWebSocketServer();
 
   // Heartbeat keepalive prevents proxies from killing idle race lobby sockets
   const heartbeatInterval = setInterval(() => {
@@ -403,6 +405,10 @@ app.prepare().then(() => {
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit("connection", ws, req);
       });
+    } else if (urlPath === "/ws/arcade") {
+      arcadeWss.handleUpgrade(req, socket, head, (ws) => {
+        arcadeWss.emit("connection", ws, req);
+      });
     } else if (dev) {
       return;
     } else {
@@ -411,6 +417,6 @@ app.prepare().then(() => {
   });
 
   server.listen(port, hostname, () => {
-    console.log(`> Hive ready on http://${hostname}:${port} (with /ws/race WebSocket + /api/race sync)`);
+    console.log(`> Hive ready on http://${hostname}:${port} (with /ws/race + /ws/arcade WebSockets)`);
   });
 });
