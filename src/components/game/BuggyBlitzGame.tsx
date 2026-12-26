@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import * as THREE from "three";
 import {
   BUGGIES,
@@ -293,12 +294,14 @@ interface BuggyBlitzGameProps {
   initialRoomCode?: string | null;
   defaultPlayerName: string;
   isAuthenticated: boolean;
+  onBack?: () => void;
 }
 
 export default function BuggyBlitzGame({
   initialRoomCode,
   defaultPlayerName,
   isAuthenticated,
+  onBack,
 }: BuggyBlitzGameProps) {
   const [phase, setPhase] = useState<GamePhase>("TITLE_MENU");
   const [playerName, setPlayerName] = useState(
@@ -351,6 +354,7 @@ export default function BuggyBlitzGame({
   const [isPortraitPhone, setIsPortraitPhone] = useState(false);
   const [dismissRotatePrompt, setDismissRotatePrompt] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const [viewportBox, setViewportBox] = useState<{ w: number; h: number; top: number; left: number } | null>(null);
   const [activeTouch, setActiveTouch] = useState({
     left: false,
     right: false,
@@ -382,6 +386,9 @@ export default function BuggyBlitzGame({
   const soundRef = useRef<RaceSoundFX | null>(null);
   const soloCountdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pointerKeysRef = useRef<Map<number, "up" | "down" | "left" | "right" | "drift">>(new Map());
+  const lastAutoJoinedRef = useRef<string>("");
+  const safetySyncTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const startFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const keysRef = useRef({
     up: false,
@@ -444,6 +451,14 @@ export default function BuggyBlitzGame({
 
   useEffect(() => {
     soundRef.current = new RaceSoundFX();
+    // Persist stable per-tab clientId so reconnects/HTTP fallbacks never orphan a player
+    try {
+      const savedId = sessionStorage.getItem("hive_race_client_id");
+      if (savedId && savedId.length >= 6) {
+        clientIdRef.current = savedId;
+        setClientId(savedId);
+      }
+    } catch {}
     try {
       const raw = localStorage.getItem(RECORDS_KEY);
       if (raw) {
@@ -488,6 +503,11 @@ export default function BuggyBlitzGame({
 
   useEffect(() => {
     isPausedRef.current = isPaused;
+    if (isPaused) {
+      pointerKeysRef.current.clear();
+      keysRef.current = { up: false, down: false, left: false, right: false, drift: false };
+      setActiveTouch({ left: false, right: false, up: false, down: false, drift: false });
+    }
   }, [isPaused]);
 
   useEffect(() => {
@@ -510,21 +530,35 @@ export default function BuggyBlitzGame({
     setIsTouchDevice(Boolean(coarse));
 
     const checkViewport = () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
+      const vv = window.visualViewport;
+      const w = Math.round(vv ? vv.width : window.innerWidth);
+      const h = Math.round(vv ? vv.height : window.innerHeight);
+      const top = Math.round(vv ? vv.offsetTop : 0);
+      const left = Math.round(vv ? vv.offsetLeft : 0);
+      setViewportBox({ w, h, top, left });
       setIsPortraitPhone(w < h && w < 860);
+    };
+    const checkViewportSettled = () => {
+      checkViewport();
+      window.setTimeout(checkViewport, 120);
+      window.setTimeout(checkViewport, 360);
     };
     const onFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
+      checkViewportSettled();
     };
 
     checkViewport();
     window.addEventListener("resize", checkViewport);
-    window.addEventListener("orientationchange", checkViewport);
+    window.addEventListener("orientationchange", checkViewportSettled);
+    window.visualViewport?.addEventListener("resize", checkViewport);
+    window.visualViewport?.addEventListener("scroll", checkViewport);
     document.addEventListener("fullscreenchange", onFsChange);
     return () => {
       window.removeEventListener("resize", checkViewport);
-      window.removeEventListener("orientationchange", checkViewport);
+      window.removeEventListener("orientationchange", checkViewportSettled);
+      window.visualViewport?.removeEventListener("resize", checkViewport);
+      window.visualViewport?.removeEventListener("scroll", checkViewport);
       document.removeEventListener("fullscreenchange", onFsChange);
     };
   }, []);
@@ -750,52 +784,88 @@ export default function BuggyBlitzGame({
     httpSyncBusyRef.current = false;
   }, []);
 
+  const saveClientId = useCallback((id: string) => {
+    if (!id) return;
+    clientIdRef.current = id;
+    setClientId(id);
+    try {
+      sessionStorage.setItem("hive_race_client_id", id);
+    } catch {}
+  }, []);
+
+  const buildPendingSetup = useCallback(
+    (r: RoomState) => {
+      const myId = clientIdRef.current;
+      const matchedById = r.players.some((p) => p.id === myId);
+      const cleanName = (playerName || "").trim().toLowerCase();
+      let assignedLocal = false;
+      const humanPlayers = r.players.map((p, idx) => {
+        let isLocal = matchedById ? p.id === myId : false;
+        if (!matchedById && !assignedLocal && cleanName && p.name.trim().toLowerCase() === cleanName) {
+          isLocal = true;
+          assignedLocal = true;
+          saveClientId(p.id);
+        }
+        if (!matchedById && !assignedLocal && idx === r.players.length - 1) {
+          isLocal = true;
+          assignedLocal = true;
+        }
+        return {
+          id: p.id,
+          name: p.name,
+          buggyId: p.buggyId,
+          slot: p.slot,
+          isLocal,
+        };
+      });
+      return {
+        trackId: r.trackId,
+        humanPlayers,
+        fillBots: r.fillBots,
+        seedStr: r.code,
+      };
+    },
+    [playerName, saveClientId]
+  );
+
   const applyServerRoomSnapshot = useCallback(
     (r: RoomState & { countdownCount?: number }) => {
       setRoomState(r);
-      const myId = clientIdRef.current;
+      roomRef.current = r;
 
-      if (r.status === "LOBBY" && (phaseRef.current === "GAME_OVER" || phaseRef.current === "TITLE_MENU")) {
+      if (r.status === "LOBBY" && (phaseRef.current === "GAME_OVER" || phaseRef.current === "TITLE_MENU" || phaseRef.current === "COUNTDOWN")) {
+        setCountdownVal(null);
         setPhase("LOBBY");
         return;
       }
 
       if (r.status === "COUNTDOWN") {
-        pendingSetupRef.current = {
-          trackId: r.trackId,
-          humanPlayers: r.players.map((p) => ({
-            id: p.id,
-            name: p.name,
-            buggyId: p.buggyId,
-            slot: p.slot,
-            isLocal: p.id === myId,
-          })),
-          fillBots: r.fillBots,
-          seedStr: r.code,
-        };
+        if (startFallbackTimerRef.current) {
+          clearTimeout(startFallbackTimerRef.current);
+          startFallbackTimerRef.current = null;
+        }
+        if (!pendingSetupRef.current || phaseRef.current === "LOBBY" || phaseRef.current === "GAME_OVER") {
+          pendingSetupRef.current = buildPendingSetup(r);
+        }
         const nextCount = r.countdownCount && r.countdownCount > 0 ? r.countdownCount : 1;
         setCountdownVal((prev) => {
           if (prev !== nextCount) soundRef.current?.countdownBeep(false);
           return nextCount;
         });
-        if (phaseRef.current !== "COUNTDOWN") setPhase("COUNTDOWN");
+        if (phaseRef.current !== "COUNTDOWN") {
+          setIsPaused(false);
+          setPhase("COUNTDOWN");
+        }
         return;
       }
 
       if (r.status === "RACING" && phaseRef.current !== "PLAYING" && phaseRef.current !== "GAME_OVER") {
-        if (!pendingSetupRef.current) {
-          pendingSetupRef.current = {
-            trackId: r.trackId,
-            humanPlayers: r.players.map((p) => ({
-              id: p.id,
-              name: p.name,
-              buggyId: p.buggyId,
-              slot: p.slot,
-              isLocal: p.id === myId,
-            })),
-            fillBots: r.fillBots,
-            seedStr: r.code,
-          };
+        if (startFallbackTimerRef.current) {
+          clearTimeout(startFallbackTimerRef.current);
+          startFallbackTimerRef.current = null;
+        }
+        if (!pendingSetupRef.current || phaseRef.current === "LOBBY") {
+          pendingSetupRef.current = buildPendingSetup(r);
         }
         setCountdownVal(null);
         if (simRef.current) {
@@ -805,6 +875,7 @@ export default function BuggyBlitzGame({
             rc.lapStartMs = now;
           });
         }
+        setIsPaused(false);
         soundRef.current?.countdownBeep(true);
         setPhase("PLAYING");
         return;
@@ -838,7 +909,7 @@ export default function BuggyBlitzGame({
         }
       }
     },
-    []
+    [buildPendingSetup]
   );
 
   const startHttpPolling = useCallback(
@@ -927,7 +998,8 @@ export default function BuggyBlitzGame({
           httpSyncBusyRef.current = false;
         }
       };
-      httpPollTimerRef.current = setInterval(tick, 180);
+      void tick();
+      httpPollTimerRef.current = setInterval(tick, 140);
     },
     [applyServerRoomSnapshot, stopHttpPolling]
   );
@@ -969,7 +1041,13 @@ export default function BuggyBlitzGame({
         setWsConnected(true);
         setRoomError(null);
         if (clientIdRef.current) {
-          ws.send(JSON.stringify({ type: "session:hello", clientId: clientIdRef.current }));
+          ws.send(
+            JSON.stringify({
+              type: "session:hello",
+              clientId: clientIdRef.current,
+              roomCode: roomRef.current?.code || undefined,
+            })
+          );
         }
         resolve(ws);
       };
@@ -1010,8 +1088,7 @@ export default function BuggyBlitzGame({
 
         const type = String(msg.type || "");
         if (type === "session:welcome" && typeof msg.clientId === "string") {
-          clientIdRef.current = msg.clientId;
-          setClientId(msg.clientId);
+          saveClientId(msg.clientId);
           return;
         }
 
@@ -1022,13 +1099,19 @@ export default function BuggyBlitzGame({
 
         if (type === "room:joined") {
           if (typeof msg.clientId === "string") {
-            clientIdRef.current = msg.clientId;
-            setClientId(msg.clientId);
+            saveClientId(msg.clientId);
           }
-          setRoomState(msg.room as RoomState);
+          const joinedRoom = msg.room as RoomState;
+          roomRef.current = joinedRoom;
+          isMultiplayerRef.current = true;
+          setRoomState(joinedRoom);
           setIsMultiplayerMode(true);
           setRoomError(null);
-          setPhase("LOBBY");
+          if (joinedRoom.status === "COUNTDOWN" || joinedRoom.status === "RACING") {
+            applyServerRoomSnapshot(joinedRoom);
+          } else {
+            setPhase("LOBBY");
+          }
           return;
         }
 
@@ -1038,31 +1121,37 @@ export default function BuggyBlitzGame({
         }
 
         if (type === "race:countdown") {
+          if (startFallbackTimerRef.current) {
+            clearTimeout(startFallbackTimerRef.current);
+            startFallbackTimerRef.current = null;
+          }
           const count = Number(msg.count) || 3;
           if (msg.room) {
             const r = msg.room as RoomState;
+            roomRef.current = r;
             setRoomState(r);
-            const myId = clientIdRef.current;
-            pendingSetupRef.current = {
-              trackId: r.trackId,
-              humanPlayers: r.players.map((p) => ({
-                id: p.id,
-                name: p.name,
-                buggyId: p.buggyId,
-                slot: p.slot,
-                isLocal: p.id === myId,
-              })),
-              fillBots: r.fillBots,
-              seedStr: r.code,
-            };
+            pendingSetupRef.current = buildPendingSetup(r);
           }
           setCountdownVal(count);
+          setIsPaused(false);
           setPhase("COUNTDOWN");
           soundRef.current?.countdownBeep(false);
           return;
         }
 
         if (type === "race:go") {
+          if (startFallbackTimerRef.current) {
+            clearTimeout(startFallbackTimerRef.current);
+            startFallbackTimerRef.current = null;
+          }
+          if (msg.room) {
+            const r = msg.room as RoomState;
+            roomRef.current = r;
+            setRoomState(r);
+            if (!pendingSetupRef.current || phaseRef.current === "LOBBY") {
+              pendingSetupRef.current = buildPendingSetup(r);
+            }
+          }
           setCountdownVal(null);
           if (simRef.current) {
             const now = performance.now();
@@ -1071,6 +1160,7 @@ export default function BuggyBlitzGame({
               r.lapStartMs = now;
             });
           }
+          setIsPaused(false);
           setPhase("PLAYING");
           soundRef.current?.countdownBeep(true);
           return;
@@ -1121,7 +1211,7 @@ export default function BuggyBlitzGame({
         }
       };
     });
-  }, [applyServerRoomSnapshot, startHttpPolling, stopHttpPolling]);
+  }, [applyServerRoomSnapshot, buildPendingSetup, saveClientId, startHttpPolling, stopHttpPolling]);
 
   // Auto-join via ?room= query param (tries WS, seamlessly falls back to HTTP)
   const joinRoomDirect = useCallback(
@@ -1162,13 +1252,18 @@ export default function BuggyBlitzGame({
             setRoomError(data.error || "Could not join room. Check the code.");
             return;
           }
-          clientIdRef.current = data.clientId;
-          setClientId(data.clientId);
+          saveClientId(data.clientId);
           httpEventSeqRef.current = data.eventSeq || 0;
+          roomRef.current = data.room;
+          isMultiplayerRef.current = true;
           setRoomState(data.room);
           setIsMultiplayerMode(true);
           setRoomError(null);
-          setPhase("LOBBY");
+          if (data.room.status === "COUNTDOWN" || data.room.status === "RACING") {
+            applyServerRoomSnapshot(data.room);
+          } else {
+            setPhase("LOBBY");
+          }
           startHttpPolling(data.room.code);
         }
       } catch {
@@ -1183,14 +1278,58 @@ export default function BuggyBlitzGame({
   useEffect(() => {
     if (!initialRoomCode) return;
     const clean = initialRoomCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (!clean) return;
+    if (!clean || lastAutoJoinedRef.current === clean) return;
+    lastAutoJoinedRef.current = clean;
     void joinRoomDirect(clean);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialRoomCode]);
 
+  // Continuous background HTTP safety-sync so a friend on a stalled/half-open mobile WS
+  // NEVER gets stuck in the lobby when the host starts the race!
+  useEffect(() => {
+    if (safetySyncTimerRef.current) {
+      clearInterval(safetySyncTimerRef.current);
+      safetySyncTimerRef.current = null;
+    }
+    if (!isMultiplayerMode || !roomState?.code) return;
+    const code = roomState.code;
+    const intervalMs = phase === "LOBBY" ? 600 : phase === "COUNTDOWN" ? 280 : 1400;
+
+    const runSafetySync = async () => {
+      if (!isMultiplayerRef.current || !clientIdRef.current) return;
+      if (transportModeRef.current === "http") return; // dedicated fast HTTP poll handles this
+      try {
+        const res = await fetch("/api/race", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "sync",
+            code,
+            clientId: clientIdRef.current,
+            sinceSeq: httpEventSeqRef.current,
+          }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.room) applyServerRoomSnapshot(data.room);
+        if (typeof data.eventSeq === "number") httpEventSeqRef.current = data.eventSeq;
+      } catch {}
+    };
+
+    safetySyncTimerRef.current = setInterval(runSafetySync, intervalMs);
+    return () => {
+      if (safetySyncTimerRef.current) {
+        clearInterval(safetySyncTimerRef.current);
+        safetySyncTimerRef.current = null;
+      }
+    };
+  }, [isMultiplayerMode, roomState?.code, phase, applyServerRoomSnapshot]);
+
   useEffect(() => {
     return () => {
       stopHttpPolling();
+      if (safetySyncTimerRef.current) clearInterval(safetySyncTimerRef.current);
+      if (startFallbackTimerRef.current) clearTimeout(startFallbackTimerRef.current);
       if (soloCountdownTimerRef.current) clearInterval(soloCountdownTimerRef.current);
       if (wsRef.current) {
         try {
@@ -1208,10 +1347,16 @@ export default function BuggyBlitzGame({
       soloCountdownTimerRef.current = null;
     }
     setIsPaused(false);
+    isMultiplayerRef.current = false;
+    roomRef.current = null;
     setIsMultiplayerMode(false);
     setRoomState(null);
     setRoomError(null);
     setDismissRotatePrompt(false);
+    pointerKeysRef.current.clear();
+    keysRef.current = { up: false, down: false, left: false, right: false, drift: false };
+    setActiveTouch({ left: false, right: false, up: false, down: false, drift: false });
+    window.scrollTo(0, 0);
 
     if (typeof window !== "undefined" && (window.innerWidth < 1024 || isTouchDevice)) {
       void enterLandscapeFullscreen();
@@ -1296,9 +1441,10 @@ export default function BuggyBlitzGame({
           setRoomError(data.error || "Could not create room.");
           return;
         }
-        clientIdRef.current = data.clientId;
-        setClientId(data.clientId);
+        saveClientId(data.clientId);
         httpEventSeqRef.current = data.eventSeq || 0;
+        roomRef.current = data.room;
+        isMultiplayerRef.current = true;
         setRoomState(data.room);
         setIsMultiplayerMode(true);
         setRoomError(null);
@@ -1338,6 +1484,8 @@ export default function BuggyBlitzGame({
       }).catch(() => {});
     }
     setIsPaused(false);
+    roomRef.current = null;
+    isMultiplayerRef.current = false;
     setRoomState(null);
     setIsMultiplayerMode(false);
     setCountdownVal(null);
@@ -1400,12 +1548,12 @@ export default function BuggyBlitzGame({
   const startMultiplayerRace = () => {
     setIsPaused(false);
     setDismissRotatePrompt(false);
+    window.scrollTo(0, 0);
     if (typeof window !== "undefined" && (window.innerWidth < 1024 || isTouchDevice)) {
       void enterLandscapeFullscreen();
     }
-    if (transportModeRef.current === "ws" && wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: "race:start" }));
-    } else if (roomRef.current && clientIdRef.current) {
+    const triggerHttpStart = () => {
+      if (!roomRef.current || !clientIdRef.current) return;
       fetch("/api/race", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1420,6 +1568,16 @@ export default function BuggyBlitzGame({
           if (d?.room) applyServerRoomSnapshot(d.room);
         })
         .catch(() => {});
+    };
+
+    if (transportModeRef.current === "ws" && wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "race:start" }));
+      if (startFallbackTimerRef.current) clearTimeout(startFallbackTimerRef.current);
+      startFallbackTimerRef.current = setTimeout(() => {
+        if (phaseRef.current === "LOBBY") triggerHttpStart();
+      }, 450);
+    } else {
+      triggerHttpStart();
     }
   };
 
@@ -1519,11 +1677,24 @@ export default function BuggyBlitzGame({
     };
 
     const clearAllKeys = () => {
+      pointerKeysRef.current.clear();
       keysRef.current.up = false;
       keysRef.current.down = false;
       keysRef.current.left = false;
       keysRef.current.right = false;
       keysRef.current.drift = false;
+      setActiveTouch({ left: false, right: false, up: false, down: false, drift: false });
+    };
+
+    const onGlobalPointerEnd = (e: PointerEvent) => {
+      if (!pointerKeysRef.current.has(e.pointerId)) return;
+      pointerKeysRef.current.delete(e.pointerId);
+      const next = { up: false, down: false, left: false, right: false, drift: false };
+      pointerKeysRef.current.forEach((k) => {
+        next[k] = true;
+      });
+      keysRef.current = { ...next };
+      setActiveTouch(next);
     };
 
     const onVisibilityChange = () => {
@@ -1532,11 +1703,15 @@ export default function BuggyBlitzGame({
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("pointerup", onGlobalPointerEnd);
+    window.addEventListener("pointercancel", onGlobalPointerEnd);
     window.addEventListener("blur", clearAllKeys);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("pointerup", onGlobalPointerEnd);
+      window.removeEventListener("pointercancel", onGlobalPointerEnd);
       window.removeEventListener("blur", clearAllKeys);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
@@ -1619,15 +1794,19 @@ export default function BuggyBlitzGame({
   // Main 3D Three.js Lifecycle & 60fps Chase-Cam Race Loop
   const inRace = phase === "COUNTDOWN" || phase === "PLAYING";
 
-  // Lock page scroll while racing in full-screen overlay
+  // Lock page scroll while racing in full-screen portal overlay
   useEffect(() => {
     if (!inRace) return;
-    const prevOverflow = document.body.style.overflow;
+    window.scrollTo(0, 0);
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
     const prevTouchAction = document.body.style.touchAction;
     document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
     document.body.style.touchAction = "none";
     return () => {
-      document.body.style.overflow = prevOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
       document.body.style.touchAction = prevTouchAction;
     };
   }, [inRace]);
@@ -1779,13 +1958,17 @@ export default function BuggyBlitzGame({
 
     const onResize = () => {
       if (!mount) return;
-      const w = mount.clientWidth || 800;
-      const h = Math.max(1, mount.clientHeight || 500);
+      const w = mount.clientWidth || window.innerWidth || 800;
+      const h = Math.max(1, mount.clientHeight || window.innerHeight || 500);
       resources.camera.aspect = w / h;
       resources.camera.updateProjectionMatrix();
       resources.renderer.setSize(w, h);
     };
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
+    ro?.observe(mount);
     window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize);
+    window.visualViewport?.addEventListener("resize", onResize);
 
     const powerUpChoices: PowerUpType[] = ["NITRO", "SHIELD", "ZAP", "BOMB", "OIL"];
     let frameId = 0;
@@ -2008,14 +2191,23 @@ export default function BuggyBlitzGame({
             let steerInput = 0; // +1 = RIGHT, -1 = LEFT
             let wantDrift = false;
 
-            if (r.isLocal && !r.finished) {
-              const keys = keysRef.current;
-              throttle = (keys.up ? 1 : 0) - (keys.down ? 0.85 : 0);
-              steerInput = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-              isBraking = keys.down;
-              wantDrift = keys.drift && Math.abs(steerInput) > 0.1 && r.speed > 20;
-            } else {
-              // Smart lookahead AI steering across sweeping turns
+            if (r.isLocal) {
+              // ALWAYS manual player control — NEVER hand player's car over to AI autopilot!
+              if (!r.finished) {
+                const keys = keysRef.current;
+                throttle = (keys.up ? 1 : 0) - (keys.down ? 0.85 : 0);
+                steerInput = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+                isBraking = keys.down;
+                wantDrift = keys.drift && Math.abs(steerInput) > 0.1 && r.speed > 20;
+              } else {
+                throttle = 0;
+                steerInput = 0;
+                isBraking = true;
+                wantDrift = false;
+                r.speed *= Math.pow(0.18, dt);
+              }
+            } else if (r.isBot) {
+              // Smart lookahead AI steering ONLY for AI bots!
               const lookIdx = (r.splineIndex + 10) % nSpline;
               const pt = spline[lookIdx];
               const tx = pt.x + pt.nx * r.botLaneOffset;
@@ -2027,7 +2219,7 @@ export default function BuggyBlitzGame({
               throttle = Math.abs(diff) > 0.7 ? 0.74 : 1;
               wantDrift = Math.abs(diff) > 0.5 && r.speed > 28;
 
-              if (r.isBot && !r.finished) {
+              if (!r.finished) {
                 r.botCooldown -= dt;
                 if (r.botCooldown <= 0) {
                   r.botCooldown = 7 + Math.random() * 6;
@@ -2109,17 +2301,19 @@ export default function BuggyBlitzGame({
             r.x += Math.sin(r.yaw) * r.speed * dt;
             r.z += Math.cos(r.yaw) * r.speed * dt;
 
-            // Soft island shoulder barrier so racers stay in playable zone
+            // Guardrail / shoulder corridor so cars stay on the highway circuit
             const spPt = spline[r.splineIndex];
             const dxC = r.x - spPt.x;
             const dzC = r.z - spPt.z;
             const distC = Math.hypot(dxC, dzC);
-            const maxCorridor = roadHalf + 18;
+            const hasRails =
+              sim.track.config.id === "skyline-sunset" || sim.track.config.id === "neon-pier";
+            const maxCorridor = hasRails ? roadHalf + 2.2 : roadHalf + 12;
             if (distC > maxCorridor) {
               const pull = (distC - maxCorridor) / distC;
               r.x -= dxC * pull;
               r.z -= dzC * pull;
-              r.speed *= 0.9;
+              r.speed *= 0.88;
             }
 
             // Off-road sand dust
@@ -2467,7 +2661,10 @@ export default function BuggyBlitzGame({
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      ro?.disconnect();
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
+      window.visualViewport?.removeEventListener("resize", onResize);
       shadowTex.dispose();
       oilGeo.dispose();
       oilMat.dispose();
@@ -2493,7 +2690,7 @@ export default function BuggyBlitzGame({
     [roomState, selectedTrackId]
   );
 
-  const isHost = roomState ? roomState.hostId === clientId : false;
+  const isHost = roomState ? roomState.hostId === (clientId || clientIdRef.current) : false;
 
   // Multi-touch pointerId-safe racing control binding so simultaneous Steer + Gas + Drift never drop!
   const syncPointerKeys = useCallback(() => {
@@ -2510,6 +2707,7 @@ export default function BuggyBlitzGame({
   }, []);
 
   const bindTouchKey = (key: "up" | "down" | "left" | "right" | "drift") => ({
+    onContextMenu: (e: React.MouseEvent<HTMLButtonElement>) => e.preventDefault(),
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
       try {
@@ -2527,13 +2725,28 @@ export default function BuggyBlitzGame({
       pointerKeysRef.current.delete(e.pointerId);
       syncPointerKeys();
     },
+    onLostPointerCapture: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (pointerKeysRef.current.delete(e.pointerId)) {
+        syncPointerKeys();
+      }
+    },
   });
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
       {/* ================= PHASE 1: TITLE MENU ================= */}
       {phase === "TITLE_MENU" && (
-        <div className="space-y-8">
+        <div className="space-y-6">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-border bg-surface-elevated text-xs font-display font-semibold text-muted hover:text-text hover:border-primary transition-colors"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>All Games</span>
+            </button>
+          )}
           <div className="relative rounded-3xl overflow-hidden border border-border bg-surface-elevated">
             <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
               <div className="lg:col-span-6 p-7 sm:p-10 flex flex-col justify-between gap-6">
@@ -3073,14 +3286,27 @@ export default function BuggyBlitzGame({
         </div>
       )}
 
-      {/* ================= PHASE 3 & 4: FULL-SCREEN LANDSCAPE 3D ARENA ================= */}
-      {(phase === "COUNTDOWN" || phase === "PLAYING") && (
-        <div
-          ref={arenaRef}
-          className="fixed inset-0 z-[999] w-full h-[100dvh] max-h-[100dvh] bg-slate-950 overflow-hidden select-none touch-none"
-        >
-          {/* Isolated WebGL mount container filling 100% viewport */}
-          <div ref={mountRef} className="w-full h-full" />
+      {/* ================= PHASE 3 & 4: FULL-SCREEN LANDSCAPE 3D ARENA (PORTALED TO BODY!) ================= */}
+      {(phase === "COUNTDOWN" || phase === "PLAYING") &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={arenaRef}
+            style={
+              viewportBox
+                ? {
+                    position: "fixed",
+                    top: `${viewportBox.top}px`,
+                    left: `${viewportBox.left}px`,
+                    width: `${viewportBox.w}px`,
+                    height: `${viewportBox.h}px`,
+                  }
+                : undefined
+            }
+            className="fixed inset-0 z-[9999] w-screen h-[100dvh] bg-slate-950 overflow-hidden select-none touch-none"
+          >
+            {/* Isolated WebGL mount container filling 100% viewport */}
+            <div ref={mountRef} className="w-full h-full" />
 
           {/* Portrait Rotate Guidance Overlay for Phones */}
           {isPortraitPhone && !dismissRotatePrompt && (
@@ -3184,7 +3410,14 @@ export default function BuggyBlitzGame({
           )}
 
           {/* ================= TOP HUD ROW (safe-area padded, zero backdrop-blur) ================= */}
-          <div className="absolute top-[max(0.5rem,env(safe-area-inset-top))] left-[max(0.65rem,env(safe-area-inset-left))] right-[max(0.65rem,env(safe-area-inset-right))] z-20 flex items-start justify-between gap-2 pointer-events-none">
+          <div
+            className="absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 pointer-events-none"
+            style={{
+              paddingTop: "max(0.45rem, env(safe-area-inset-top))",
+              paddingLeft: "max(0.75rem, env(safe-area-inset-left))",
+              paddingRight: "max(0.75rem, env(safe-area-inset-right))",
+            }}
+          >
             {/* TOP-LEFT: Pause + POS/LAP Badge + Track Minimap */}
             <div className="flex flex-col gap-1.5 items-start">
               <div className="flex items-center gap-2 pointer-events-auto">
@@ -3332,8 +3565,15 @@ export default function BuggyBlitzGame({
             </div>
           )}
 
-          {/* ================= BOTTOM CONTROLS (strictly inside viewport, zero cutoff!) ================= */}
-          <div className="absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-[max(0.65rem,env(safe-area-inset-left))] right-[max(0.65rem,env(safe-area-inset-right))] z-20 flex items-end justify-between pointer-events-none select-none touch-none">
+          {/* ================= BOTTOM CONTROLS (compact viewport-safe, ZERO cutoff on phones!) ================= */}
+          <div
+            className="absolute inset-x-0 bottom-0 z-20 flex items-end justify-between pointer-events-none select-none touch-none"
+            style={{
+              paddingLeft: "max(0.75rem, env(safe-area-inset-left))",
+              paddingRight: "max(0.75rem, env(safe-area-inset-right))",
+              paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))",
+            }}
+          >
             {/* BOTTOM-LEFT: Stylized Rotating Steering Wheel flanked by < and > */}
             <div className="relative flex items-center pointer-events-auto">
               {/* Left Steering Paddle */}
@@ -3341,18 +3581,18 @@ export default function BuggyBlitzGame({
                 type="button"
                 {...bindTouchKey("left")}
                 aria-label="Steer left"
-                className={`w-[clamp(44px,11vw,62px)] h-[clamp(52px,14vh,72px)] rounded-l-full border-2 border-r-0 flex items-center justify-center transition-colors touch-none ${
+                className={`w-[clamp(40px,10vw,58px)] h-[clamp(44px,13vh,68px)] rounded-l-full border-2 border-r-0 flex items-center justify-center transition-colors touch-none ${
                   activeTouch.left
-                    ? "bg-purple-600/80 border-cyan-300 text-white"
-                    : "bg-black/48 border-white/35 text-white/90"
+                    ? "bg-purple-600/85 border-cyan-300 text-white"
+                    : "bg-black/52 border-white/40 text-white/95"
                 }`}
               >
-                <ChevronLeft className="w-7 h-7 sm:w-8 sm:h-8 stroke-[3]" />
+                <ChevronLeft className="w-6 h-6 sm:w-8 sm:h-8 stroke-[3]" />
               </button>
 
               {/* Center Visual Steering Wheel Ring */}
               <div
-                className="w-[clamp(74px,19vh,108px)] h-[clamp(74px,19vh,108px)] rounded-full border-[3px] border-white/45 bg-black/50 flex items-center justify-center -mx-2 z-10 pointer-events-none"
+                className="w-[clamp(62px,17vh,102px)] h-[clamp(62px,17vh,102px)] rounded-full border-[3px] border-white/50 bg-black/55 flex items-center justify-center -mx-2 z-10 pointer-events-none"
                 style={{
                   transform: `rotate(${Math.round(hudState.steerVisual * 42)}deg)`,
                   transition: "transform 60ms linear",
@@ -3360,7 +3600,7 @@ export default function BuggyBlitzGame({
               >
                 <svg
                   viewBox="0 0 100 100"
-                  className="w-[82%] h-[82%] text-white/80"
+                  className="w-[82%] h-[82%] text-white/85"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="7"
@@ -3380,18 +3620,18 @@ export default function BuggyBlitzGame({
                 type="button"
                 {...bindTouchKey("right")}
                 aria-label="Steer right"
-                className={`w-[clamp(44px,11vw,62px)] h-[clamp(52px,14vh,72px)] rounded-r-full border-2 border-l-0 flex items-center justify-center transition-colors touch-none ${
+                className={`w-[clamp(40px,10vw,58px)] h-[clamp(44px,13vh,68px)] rounded-r-full border-2 border-l-0 flex items-center justify-center transition-colors touch-none ${
                   activeTouch.right
-                    ? "bg-purple-600/80 border-cyan-300 text-white"
-                    : "bg-black/48 border-white/35 text-white/90"
+                    ? "bg-purple-600/85 border-cyan-300 text-white"
+                    : "bg-black/52 border-white/40 text-white/95"
                 }`}
               >
-                <ChevronRight className="w-7 h-7 sm:w-8 sm:h-8 stroke-[3]" />
+                <ChevronRight className="w-6 h-6 sm:w-8 sm:h-8 stroke-[3]" />
               </button>
             </div>
 
             {/* BOTTOM-RIGHT: Glowing Cyan NITRO Circle stacked above BRAKE & ACCELERATE */}
-            <div className="flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-auto">
+            <div className="flex flex-col items-end gap-1.5 pointer-events-auto">
               <div className="flex items-center gap-2">
                 {/* Optional Held Power-Up Item Badge */}
                 {hudState.powerUp && (
@@ -3402,7 +3642,7 @@ export default function BuggyBlitzGame({
                       activatePowerUp();
                     }}
                     aria-label="Use power up item"
-                    className="h-[clamp(46px,12vh,58px)] px-3 rounded-2xl bg-purple-600/90 border-2 border-yellow-300 text-white font-display font-extrabold text-[10px] uppercase flex items-center gap-1.5 shadow-lg active:scale-95 touch-none"
+                    className="h-[clamp(40px,11vh,54px)] px-2.5 rounded-2xl bg-purple-600/92 border-2 border-yellow-300 text-white font-display font-extrabold text-[10px] uppercase flex items-center gap-1 shadow-lg active:scale-95 touch-none"
                   >
                     {hudState.powerUp === "SHIELD" ? (
                       <Shield className="w-4 h-4 text-cyan-200" />
@@ -3423,37 +3663,37 @@ export default function BuggyBlitzGame({
                     triggerNitroBoost();
                   }}
                   aria-label="Activate Nitro boost"
-                  className={`relative w-[clamp(62px,17vh,88px)] h-[clamp(62px,17vh,88px)] rounded-full border-[3px] flex flex-col items-center justify-center transition-transform active:scale-90 touch-none ${
+                  className={`relative w-[clamp(52px,14.5vh,80px)] h-[clamp(52px,14.5vh,80px)] rounded-full border-[3px] flex flex-col items-center justify-center transition-transform active:scale-90 touch-none ${
                     hudState.nitroPct >= 22
-                      ? "bg-[#0EA5E9]/75 border-cyan-200 text-white shadow-[0_0_24px_rgba(56,189,248,0.85)]"
-                      : "bg-slate-900/60 border-white/25 text-white/45"
+                      ? "bg-[#0EA5E9]/82 border-cyan-200 text-white shadow-[0_0_22px_rgba(56,189,248,0.85)]"
+                      : "bg-slate-900/65 border-white/25 text-white/45"
                   }`}
                 >
-                  <Flame className="w-[clamp(20px,5.5vh,30px)] h-[clamp(20px,5.5vh,30px)] fill-current text-white" />
-                  <span className="font-display font-black italic text-[9px] sm:text-[11px] tracking-wider leading-none mt-0.5">
+                  <Flame className="w-[clamp(17px,4.8vh,28px)] h-[clamp(17px,4.8vh,28px)] fill-current text-white" />
+                  <span className="font-display font-black italic text-[8px] sm:text-[10px] tracking-wider leading-none mt-0.5">
                     NITRO
                   </span>
                 </button>
               </div>
 
               {/* Pedals Row: BRAKE (left) & ACCELERATE (right) */}
-              <div className="flex items-end gap-2 sm:gap-2.5">
+              <div className="flex items-end gap-2">
                 <button
                   type="button"
                   {...bindTouchKey("down")}
                   aria-label="Brake or reverse"
-                  className={`w-[clamp(56px,14vw,76px)] h-[clamp(52px,14vh,72px)] rounded-2xl border-2 flex flex-col items-center justify-center gap-0.5 transition-colors touch-none ${
+                  className={`w-[clamp(52px,12.5vw,72px)] h-[clamp(46px,13vh,68px)] rounded-2xl border-2 flex flex-col items-center justify-center gap-0.5 transition-colors touch-none ${
                     activeTouch.down
-                      ? "bg-red-600/85 border-red-200 text-white"
-                      : "bg-black/48 border-white/40 text-white/90"
+                      ? "bg-red-600/88 border-red-200 text-white"
+                      : "bg-black/52 border-white/45 text-white/95"
                   }`}
                 >
                   <span className="flex flex-col gap-[3px]">
-                    <span className="w-6 h-[3px] rounded-full bg-current" />
-                    <span className="w-6 h-[3px] rounded-full bg-current" />
-                    <span className="w-6 h-[3px] rounded-full bg-current" />
+                    <span className="w-5 h-[2.5px] rounded-full bg-current" />
+                    <span className="w-5 h-[2.5px] rounded-full bg-current" />
+                    <span className="w-5 h-[2.5px] rounded-full bg-current" />
                   </span>
-                  <span className="font-display font-extrabold text-[8px] sm:text-[10px] tracking-wider uppercase mt-0.5">
+                  <span className="font-display font-extrabold text-[8px] sm:text-[9px] tracking-wider uppercase mt-0.5">
                     BRAKE
                   </span>
                 </button>
@@ -3462,15 +3702,15 @@ export default function BuggyBlitzGame({
                   type="button"
                   {...bindTouchKey("up")}
                   aria-label="Accelerate"
-                  className={`w-[clamp(66px,16vw,88px)] h-[clamp(64px,18vh,92px)] rounded-2xl border-2 flex flex-col items-center justify-center gap-0.5 transition-colors touch-none ${
+                  className={`w-[clamp(62px,14.5vw,86px)] h-[clamp(56px,15.5vh,84px)] rounded-2xl border-2 flex flex-col items-center justify-center gap-0.5 transition-colors touch-none ${
                     activeTouch.up
-                      ? "bg-cyan-500/85 border-white text-slate-950"
-                      : "bg-black/48 border-white/45 text-white"
+                      ? "bg-cyan-500/90 border-white text-slate-950"
+                      : "bg-black/52 border-white/50 text-white"
                   }`}
                 >
                   <svg
                     viewBox="0 0 24 24"
-                    className="w-7 h-7 sm:w-9 sm:h-9"
+                    className="w-6 h-6 sm:w-8 sm:h-8"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="2.8"
@@ -3480,14 +3720,15 @@ export default function BuggyBlitzGame({
                     <polyline points="6 11 12 5 18 11" />
                     <polyline points="6 18 12 12 18 18" />
                   </svg>
-                  <span className="font-display font-extrabold text-[8px] sm:text-[10px] tracking-wide uppercase">
+                  <span className="font-display font-extrabold text-[7.5px] sm:text-[9px] tracking-wide uppercase">
                     ACCELERATE
                   </span>
                 </button>
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ================= PHASE 5: PODIUM / STANDINGS ================= */}

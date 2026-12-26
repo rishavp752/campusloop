@@ -1,12 +1,14 @@
 import { spawn } from "child_process";
 import fs from "fs";
+import os from "os";
+import path from "path";
 import crypto from "crypto";
 import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
-const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-const outDir = "c:\\Users\\dell\\Desktop\\hive\\screenshots";
-const artDir = "C:\\Users\\dell\\.gemini\\antigravity\\brain\\77e3b193-0bba-44e2-98f7-48eb77e65af8\\screenshots";
+const chromePath = process.env.CHROME_PATH || "google-chrome";
+const outDir = path.join(process.cwd(), "screenshots");
+const artDir = path.join(os.tmpdir(), "hive-screenshots");
 
 async function run() {
   const rohit = await prisma.user.findUnique({ where: { username: "rohit_aec" } });
@@ -21,7 +23,7 @@ async function run() {
   });
 
   const port = 9777;
-  const userDir = `C:\\Users\\dell\\AppData\\Local\\Temp\\chrome_threads_${Date.now()}`;
+  const userDir = path.join(os.tmpdir(), `chrome_threads_${Date.now()}`);
   const proc = spawn(chromePath, [
     "--headless=new",
     "--no-sandbox",

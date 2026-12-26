@@ -1,12 +1,14 @@
 import { spawn } from "child_process";
 import fs from "fs";
+import os from "os";
+import path from "path";
 import crypto from "crypto";
 import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
-const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-const outDir = "c:\\Users\\dell\\Desktop\\hive\\screenshots";
-const artDir = "C:\\Users\\dell\\.gemini\\antigravity\\brain\\77e3b193-0bba-44e2-98f7-48eb77e65af8\\screenshots";
+const chromePath = process.env.CHROME_PATH || "google-chrome";
+const outDir = path.join(process.cwd(), "screenshots");
+const artDir = path.join(os.tmpdir(), "hive-screenshots");
 
 if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
 if (!fs.existsSync(artDir)) fs.mkdirSync(artDir, { recursive: true });
@@ -29,10 +31,9 @@ async function getOrCreateSession() {
 
 async function runCapture() {
   const sessionToken = await getOrCreateSession();
-  console.log("Using session token for authenticated views:", sessionToken);
 
   const port = 9555;
-  const userDir = `C:\\Users\\dell\\AppData\\Local\\Temp\\chrome_capture_${Date.now()}`;
+  const userDir = path.join(os.tmpdir(), `chrome_capture_${Date.now()}`);
   const proc = spawn(chromePath, [
     "--headless=new",
     "--no-sandbox",

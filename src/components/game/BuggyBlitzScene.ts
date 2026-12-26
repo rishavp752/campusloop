@@ -829,11 +829,14 @@ export function buildBuggyBlitzScene(
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = isSunsetCity ? 1.15 : 1.08;
   const isMobileViewport = typeof window !== "undefined" && window.innerWidth < 1024;
+  const isPhoneViewport = typeof window !== "undefined" && window.innerWidth < 768;
   renderer.setPixelRatio(
-    isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileViewport ? 1.5 : 2)
+    isSoftwareGl
+      ? 1
+      : Math.min(window.devicePixelRatio || 1, isPhoneViewport ? 1.25 : isMobileViewport ? 1.5 : 1.75)
   );
-  renderer.shadowMap.enabled = !isSoftwareGl;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = !isSoftwareGl && !isPhoneViewport;
+  renderer.shadowMap.type = THREE.BasicShadowMap;
   renderer.setSize(mount.clientWidth || 800, mount.clientHeight || 500);
   mount.innerHTML = "";
   mount.appendChild(renderer.domElement);
@@ -841,7 +844,7 @@ export function buildBuggyBlitzScene(
   const onContextLost = (e: Event) => e.preventDefault();
   renderer.domElement.addEventListener("webglcontextlost", onContextLost, false);
 
-  const maxAniso = isSoftwareGl ? 1 : Math.min(isMobileViewport ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
+  const maxAniso = isSoftwareGl ? 1 : Math.min(isPhoneViewport ? 2 : isMobileViewport ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(cfg.palette.sky);
@@ -1057,7 +1060,7 @@ export function buildBuggyBlitzScene(
       depthWrite: false,
     });
     chevronMaterials.push(chevMat);
-    const chevGeo = new THREE.PlaneGeometry(5.2, 5.2);
+    const chevGeo = new THREE.PlaneGeometry(7.2, 7.2);
     const nS = track.spline.length;
     for (let i = 4; i < nS; i += 8) {
       const prev = track.spline[(i - 4 + nS) % nS];
@@ -1069,9 +1072,9 @@ export function buildBuggyBlitzScene(
       const side = cross >= 0 ? -1 : 1;
       const sign = new THREE.Mesh(chevGeo, chevMat);
       sign.position.set(
-        curr.x + curr.nx * side * (halfRoad + 5.2),
-        3.1,
-        curr.z + curr.nz * side * (halfRoad + 5.2)
+        curr.x + curr.nx * side * (halfRoad + 4.4),
+        3.6,
+        curr.z + curr.nz * side * (halfRoad + 4.4)
       );
       sign.rotation.y = Math.atan2(curr.tx, curr.tz) + (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
       trackGroup.add(sign);
@@ -1144,6 +1147,7 @@ export function buildBuggyBlitzScene(
     // Iconic Glowing Purple Ferris Wheel!
     ferrisWheel = buildFerrisWheelLandmark();
     ferrisWheel.position.set(170, 0, -455);
+    ferrisWheel.scale.setScalar(1.22);
     ferrisWheel.rotation.y = 0.28;
     trackGroup.add(ferrisWheel);
 

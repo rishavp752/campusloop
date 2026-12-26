@@ -134,7 +134,7 @@ app.prepare().then(() => {
         sock.ping();
       } catch {}
     });
-  }, 20_000);
+  }, 10_000);
 
   wss.on("close", () => clearInterval(heartbeatInterval));
 
@@ -176,11 +176,41 @@ app.prepare().then(() => {
       const now = Date.now();
       const type = String(msg.type || "");
 
-      // Allow client to resume its stable ID across reconnects
+      // Allow client to resume its stable ID (and active room) across reconnects
       if (type === "session:hello" && typeof msg.clientId === "string" && msg.clientId.trim().length >= 6) {
         const requested = msg.clientId.trim().slice(0, 24);
         meta.clientId = requested;
         sendJson(ws, { type: "session:welcome", clientId: meta.clientId });
+
+        const reqCode =
+          typeof msg.roomCode === "string"
+            ? msg.roomCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "")
+            : "";
+        if (reqCode) {
+          const activeRoom = getRaceRoomsMap().get(reqCode);
+          const existingPlayer = activeRoom?.players.get(meta.clientId);
+          if (activeRoom && existingPlayer) {
+            meta.roomCode = activeRoom.code;
+            existingPlayer.lastSeenAt = now;
+            existingPlayer.disconnectedAt = null;
+            getRoomSocketMap(activeRoom.code).set(meta.clientId, ws);
+            const serialized = serializeRaceRoom(activeRoom);
+            sendJson(ws, { type: "room:state", room: serialized });
+            if (activeRoom.status === "COUNTDOWN") {
+              sendJson(ws, {
+                type: "race:countdown",
+                count: Math.max(1, activeRoom.countdownCount),
+                room: serialized,
+              });
+            } else if (activeRoom.status === "RACING") {
+              sendJson(ws, {
+                type: "race:go",
+                startedAt: activeRoom.startedAt ?? now,
+                room: serialized,
+              });
+            }
+          }
+        }
         return;
       }
 
@@ -246,6 +276,19 @@ app.prepare().then(() => {
           clientId: meta.clientId,
           room: serialized,
         });
+        if (room.status === "COUNTDOWN") {
+          sendJson(ws, {
+            type: "race:countdown",
+            count: Math.max(1, room.countdownCount),
+            room: serialized,
+          });
+        } else if (room.status === "RACING") {
+          sendJson(ws, {
+            type: "race:go",
+            startedAt: room.startedAt ?? now,
+            room: serialized,
+          });
+        }
         emitRoomPayload(room, { type: "room:state", room: serialized }, meta.clientId);
         return;
       }
@@ -287,7 +330,23 @@ app.prepare().then(() => {
       }
 
       if (type === "race:start") {
-        if (!player.isHost || room.status === "COUNTDOWN" || room.status === "RACING") return;
+        if (!player.isHost) return;
+        if (room.status === "COUNTDOWN") {
+          emitRoomPayload(room, {
+            type: "race:countdown",
+            count: Math.max(1, room.countdownCount),
+            room: serializeRaceRoom(room),
+          });
+          return;
+        }
+        if (room.status === "RACING") {
+          emitRoomPayload(room, {
+            type: "race:go",
+            startedAt: room.startedAt ?? now,
+            room: serializeRaceRoom(room),
+          });
+          return;
+        }
         startRoomCountdown(room);
         return;
       }

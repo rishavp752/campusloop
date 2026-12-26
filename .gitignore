@@ -31,5 +31,5 @@
 /public/uploads/avatars/*
 !/public/uploads/avatars/.gitkeep
 
-# Antigravity local tools
+# Local tools
 /.tools/

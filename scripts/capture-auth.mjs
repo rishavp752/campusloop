@@ -1,13 +1,15 @@
 import { spawn } from "child_process";
 import fs from "fs";
+import os from "os";
+import path from "path";
 
-const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-const outDir = "c:\\Users\\dell\\Desktop\\hive\\screenshots";
-const artDir = "C:\\Users\\dell\\.gemini\\antigravity\\brain\\77e3b193-0bba-44e2-98f7-48eb77e65af8\\screenshots";
+const chromePath = process.env.CHROME_PATH || "google-chrome";
+const outDir = path.join(process.cwd(), "screenshots");
+const artDir = path.join(os.tmpdir(), "hive-screenshots");
 
 async function captureWithCookie(url, cookieValue, filename) {
   const port = 9333;
-  const userDir = `C:\\Users\\dell\\AppData\\Local\\Temp\\chrome_cdp_${Date.now()}`;
+  const userDir = path.join(os.tmpdir(), `chrome_cdp_${Date.now()}`);
   const proc = spawn(chromePath, [
     "--headless=new",
     "--no-sandbox",

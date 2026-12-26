@@ -1,9 +1,11 @@
 import { spawn } from "child_process";
+import os from "os";
+import path from "path";
 import crypto from "crypto";
 import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
-const chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const chromePath = process.env.CHROME_PATH || "google-chrome";
 
 async function inspect() {
   const rohit = await prisma.user.findUnique({ where: { username: "rohit_aec" } });
@@ -18,7 +20,7 @@ async function inspect() {
   });
 
   const port = 9666;
-  const userDir = `C:\\Users\\dell\\AppData\\Local\\Temp\\chrome_inspect_${Date.now()}`;
+  const userDir = path.join(os.tmpdir(), `chrome_inspect_${Date.now()}`);
   const proc = spawn(chromePath, [
     "--headless=new",
     "--no-sandbox",

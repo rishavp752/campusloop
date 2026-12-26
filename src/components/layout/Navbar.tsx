@@ -138,7 +138,7 @@ export default function Navbar() {
         { label: "Explore", href: "/explore" },
         { label: "Leaderboard", href: "/leaderboard" },
         { label: "Hive Buzz", href: "/anonymous" },
-        { label: "Race", href: "/race" },
+        { label: "Games", href: "/race" },
         {
           label: "Messages",
           href: "/messages",
@@ -155,7 +155,7 @@ export default function Navbar() {
         { label: "Explore", href: "/explore" },
         { label: "Leaderboard", href: "/leaderboard" },
         { label: "Hive Buzz", href: "/anonymous" },
-        { label: "Race", href: "/race" },
+        { label: "Games", href: "/race" },
       ];
 
   const effectivePath = pendingHref || pathname;
@@ -170,7 +170,7 @@ export default function Navbar() {
   const mobileNavItems = [
     { label: "Home", href: user ? "/home" : "/", icon: Home },
     { label: "Explore", href: "/explore", icon: Compass },
-    { label: "Race", href: "/race", icon: Gamepad2 },
+    { label: "Games", href: "/race", icon: Gamepad2 },
     { label: "Buzz", href: "/anonymous", icon: MessageSquare },
     ...(user
       ? [
